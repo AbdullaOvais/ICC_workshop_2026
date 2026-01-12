@@ -1,0 +1,57 @@
+# =========================
+# Build stage
+# =========================
+ARG OS_VERSION=22.04
+FROM ubuntu:${OS_VERSION} AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    cmake \
+    git \
+    libfftw3-dev \
+    libmbedtls-dev \
+    libboost-program-options-dev \
+    libconfig++-dev \
+    libsctp-dev \
+    libzmq3-dev \
+    libpcsclite-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy source
+WORKDIR /opt
+COPY srsRAN_4G ./srsRAN_4G
+
+# Build srsRAN
+WORKDIR /opt/srsRAN_4G
+RUN mkdir -p build && \
+    cd build && \
+    cmake .. && \
+    make -j$(nproc)
+
+# =========================
+# Runtime stage
+# =========================
+FROM ubuntu:${OS_VERSION}
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y \
+    libfftw3-3 \
+    libmbedtls14 \
+    libboost-program-options1.74.0 \
+    libconfig++9v5 \
+    libsctp1 \
+    libzmq5 \
+    libpcsclite1 \
+    libdwarf1 \
+    iputils-ping \
+    iperf3 \
+    iproute2 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy only built artifacts
+COPY --from=builder /opt/srsRAN_4G/build /srsue_4G
+
+WORKDIR /srsue_4G
