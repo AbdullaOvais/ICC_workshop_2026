@@ -3,52 +3,61 @@ import sys
 from pathlib import Path
 import pandas as pd
 
-
-def preprocess_csv(input_csv: Path, output_csv: Path, method: str = 'ffill') -> None:
+class Preprocessor:
     """
-    Preprocess the combined CSV by imputing missing values (NaNs).
-
-    Args:
-        input_csv: Path to the input CSV file.
-        output_csv: Path to save the preprocessed CSV.
-        method: Imputation method. Options: 'ffill' (forward fill), 'bfill' (backward fill), 'mean', 'median', 'interpolate'.
+    Class to preprocess combined CSV files by imputing missing values.
     """
-    print(f"Loading {input_csv}...")
-    df = pd.read_csv(input_csv, low_memory=False)
-    print(f"Original shape: {df.shape}")
+    def __init__(self):
+        self.TIMESTAMP_COL = 'timestamp'
+        self.input_csv = None
+        self.output_csv = None
+        self.method = 'ffill'
+        
+    def preprocess_csv(self, input_csv: Path, output_csv: Path, method: str = 'ffill') -> None:
+        """
+        Preprocess the combined CSV by imputing missing values (NaNs).
 
-    # Ensure timestamp is datetime
-    if 'timestamp' in df.columns:
-        df['timestamp'] = pd.to_datetime(df['timestamp'], errors='coerce')
-        df = df.set_index('timestamp').sort_index()
+        Args:
+            input_csv: Path to the input CSV file.
+            output_csv: Path to save the preprocessed CSV.
+            method: Imputation method. Options: 'ffill' (forward fill), 'bfill' (backward fill), 'mean', 'median', 'interpolate'.
+        """
+        print(f"Loading {input_csv}...")
+        df = pd.read_csv(input_csv, low_memory=False)
+        print(f"Original shape: {df.shape}")
 
-    # Identify numerical columns (exclude timestamp if indexed)
-    numerical_cols = df.select_dtypes(include=['number']).columns.tolist()
+        # Ensure timestamp is datetime
+        if 'timestamp' in df.columns:
+            df['timestamp'] = pd.to_datetime(df['timestamp'], errors='coerce')
+            df = df.set_index('timestamp').sort_index()
 
-    print(f"Imputing missing values using method: {method}")
-    if method == 'ffill':
-        df[numerical_cols] = df[numerical_cols].ffill()
-    elif method == 'bfill':
-        df[numerical_cols] = df[numerical_cols].bfill()
-    elif method == 'mean':
-        df[numerical_cols] = df[numerical_cols].fillna(df[numerical_cols].mean())
-    elif method == 'median':
-        df[numerical_cols] = df[numerical_cols].fillna(df[numerical_cols].median())
-    elif method == 'interpolate':
-        df[numerical_cols] = df[numerical_cols].interpolate(method='linear')
-    else:
-        raise ValueError(f"Unknown method: {method}")
+        # Identify numerical columns (exclude timestamp if indexed)
+        numerical_cols = df.select_dtypes(include=['number']).columns.tolist()
 
-    # For any remaining NaNs (e.g., at the start for ffill), use mean
-    df = df.fillna(df.mean(numeric_only=True))
+        print(f"Imputing missing values using method: {method}")
+        if method == 'ffill':
+            df[numerical_cols] = df[numerical_cols].ffill()
+        elif method == 'bfill':
+            df[numerical_cols] = df[numerical_cols].bfill()
+        elif method == 'mean':
+            df[numerical_cols] = df[numerical_cols].fillna(df[numerical_cols].mean())
+        elif method == 'median':
+            df[numerical_cols] = df[numerical_cols].fillna(df[numerical_cols].median())
+        elif method == 'interpolate':
+            df[numerical_cols] = df[numerical_cols].interpolate(method='linear')
+        else:
+            raise ValueError(f"Unknown method: {method}")
 
-    # Reset index if timestamp was set
-    df = df.reset_index()
+        # For any remaining NaNs (e.g., at the start for ffill), use mean
+        df = df.fillna(df.mean(numeric_only=True))
 
-    # Save
-    output_csv.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(output_csv, index=False)
-    print(f"Saved preprocessed CSV to {output_csv} with shape: {df.shape}")
+        # Reset index if timestamp was set
+        df = df.reset_index()
+
+        # Save
+        output_csv.parent.mkdir(parents=True, exist_ok=True)
+        df.to_csv(output_csv, index=False)
+        print(f"Saved preprocessed CSV to {output_csv} with shape: {df.shape}")
 
 
 def main():
@@ -72,8 +81,8 @@ def main():
         help="Imputation method (default: ffill)",
     )
     args = parser.parse_args()
-
-    preprocess_csv(args.input, args.output, args.method)
+    preprocessor = Preprocessor()
+    preprocessor.preprocess_csv(args.input, args.output, args.method)
 
 
 if __name__ == "__main__":
