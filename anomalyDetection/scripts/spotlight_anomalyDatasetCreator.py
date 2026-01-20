@@ -174,7 +174,7 @@ class AnomalyDatasetCreator:
 def main():
     creator = AnomalyDatasetCreator(
         BASE_INPUT_DIR="../Anomaly",
-        BASE_OUTPUT_DIR="../processed",
+        BASE_OUTPUT_DIR="../Anomaly",
         MAX_TIME_GAP_SECONDS=5,
         WINDOW_SIZE=100,
         STRIDE=1,

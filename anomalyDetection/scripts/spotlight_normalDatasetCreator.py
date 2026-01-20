@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 import zipfile
 import numpy as np
+import gc
 
 import pandas as pd
 from preprocess import Preprocessor
@@ -98,6 +99,9 @@ class normalDatasetCreator:
             parts.append(merged)
 
         all_df = pd.concat(parts, ignore_index=True)
+        # Convert numeric columns to float32 to save memory
+        numeric_cols = all_df.select_dtypes(include=[np.number]).columns
+        all_df[numeric_cols] = all_df[numeric_cols].astype('float32')
         # Set timestamp as index and sort
         all_df = all_df.set_index('timestamp').sort_index()
         # Forward fill any remaining NaNs in platform columns
@@ -141,29 +145,34 @@ def main():
     )
 
     creator.combine_all(args.dir, args.out)
+    gc.collect()
     preprocessor = Preprocessor()
     preprocessor.preprocess_csv(args.out, args.out, method='ffill')
+    gc.collect()
     
-    df = pd.read_csv(args.out)
+    # Load CSV with float32 for numeric columns to save memory
+    header_df = pd.read_csv(args.out, nrows=0)
+    dtypes = {col: 'float32' if col != 'timestamp' else str for col in header_df.columns}
+    df = pd.read_csv(args.out, dtype=dtypes)
     df['timestamp'] = pd.to_datetime(df['timestamp'])
+    gc.collect()
     segments = anomaly_dataset_creator.split_by_time_gaps(df)
     windows = []
     for seg in segments:
         if len(seg) >= 100:
             ws = anomaly_dataset_creator.create_sliding_windows(seg)
+            ws = ws.astype(np.float32)
             windows.append(ws)
     if windows:
-        all_windows = np.concatenate(windows, axis=0)
-        print(f"Created {all_windows.shape[0]:,} windows of shape {all_windows.shape[1:]} each")
+        dataset = np.concatenate(windows, axis=0)
+        print(f"Created {dataset.shape[0]:,} windows of shape {dataset.shape[1:]} each")
+        print(f"Final dataset shape: {dataset.shape}")
+        anomaly_dataset_creator.save_windows(
+            dataset,
+            args.out.parent / "windows_100.npy"
+        )
     else:
         print("No windows created")
-    
-    dataset = np.concatenate(windows, axis=0)
-    print(f"Final dataset shape: {dataset.shape}")
-    anomaly_dataset_creator.save_windows(
-        dataset,
-        args.out.parent / "5UE_normal_dataset_windows.npy"
-    )
 
 
 
