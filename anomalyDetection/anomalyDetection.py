@@ -114,7 +114,7 @@ def train_and_eval_ae(train_file_indices, val_file_indices, params, num_epochs=1
     for epoch in range(num_epochs):
         for batch in dataloader_train:
             x = batch[0]
-            x = (x - x.mean(dim=1, keepdim=True)) / (x.std(dim=1, keepdim=True) + 1e-8)
+            x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
             optimizer.zero_grad()
             output = model(x)
             loss = criterion(output, x)
@@ -128,11 +128,13 @@ def train_and_eval_ae(train_file_indices, val_file_indices, params, num_epochs=1
     with torch.no_grad():
         for batch in dataloader_val:
             x = batch[0]
-            x = (x - x.mean(dim=1, keepdim=True)) / (x.std(dim=1, keepdim=True) + 1e-8)
+            x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
             output = model(x)
             loss = criterion(output, x)
             val_loss += loss.item()
     val_loss /= len(dataloader_val)
+    if np.isnan(val_loss):
+        val_loss = float('inf')
     return val_loss
 
 
@@ -170,7 +172,7 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
         epoch_loss = 0
         for batch in dataloader_train:
             x = batch[0]
-            x = (x - x.mean(dim=1, keepdim=True)) / (x.std(dim=1, keepdim=True) + 1e-8)
+            x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
             optimizer.zero_grad()
             output = model(x)
             loss = criterion(output, x)
@@ -185,7 +187,7 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
         with torch.no_grad():
             for batch in dataloader_val:
                 x = batch[0]
-                x = (x - x.mean(dim=1, keepdim=True)) / (x.std(dim=1, keepdim=True) + 1e-8)
+                x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
                 output = model(x)
                 loss = criterion(output, x)
                 val_loss += loss.item()
@@ -254,7 +256,7 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
             x = batch[0]
             x = x.unsqueeze(1)
             x_flat = x.view(x.size(0), -1, n_features)
-            x_flat = (x_flat - x_flat.mean(dim=1, keepdim=True)) / (x_flat.std(dim=1, keepdim=True) + 1e-8)
+            x_flat = (x_flat - x_flat.mean(dim=1, keepdim=True)) / torch.clamp(x_flat.std(dim=1, keepdim=True), min=1e-6)
             x = x_flat.view_as(x)
             optimizer.zero_grad()
             results = model(x)
@@ -272,7 +274,7 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
                 x = batch[0]
                 x = x.unsqueeze(1)
                 x_flat = x.view(x.size(0), -1, n_features)
-                x_flat = (x_flat - x_flat.mean(dim=1, keepdim=True)) / (x_flat.std(dim=1, keepdim=True) + 1e-8)
+                x_flat = (x_flat - x_flat.mean(dim=1, keepdim=True)) / torch.clamp(x_flat.std(dim=1, keepdim=True), min=1e-6)
                 x = x_flat.view_as(x)
                 results = model(x)
                 loss = model.loss_function(*results)
@@ -318,14 +320,14 @@ if __name__ == "__main__":
         {'batch_size': 32},
         {'batch_size': 64},
     ]
-    best_params_ae = None
+    best_params_ae = params_list[0].copy()  # Default
     best_loss_ae = float('inf')
     for params in params_list:
         loss = train_and_eval_ae(train_file_indices, val_file_indices, params)
         print(f"Params {params}, Val Loss: {loss:.4f}")
-        if loss < best_loss_ae:
+        if not np.isnan(loss) and loss < best_loss_ae:
             best_loss_ae = loss
-            best_params_ae = params
+            best_params_ae = params.copy()
     print(f"Best params for AE: {best_params_ae}")
     
     # Set fixed lr since using adaptive scheduler
