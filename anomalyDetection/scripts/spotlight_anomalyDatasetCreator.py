@@ -58,6 +58,11 @@ class AnomalyDatasetCreator:
 
         # Sort by timestamp
         merged = merged.sort_values(self.TIMESTAMP_COL).reset_index(drop=True)
+        
+        # Sort columns to ensure consistent order
+        feature_cols = sorted([col for col in merged.columns if col != self.TIMESTAMP_COL])
+        merged = merged[[self.TIMESTAMP_COL] + feature_cols]
+        
         return merged
 
 
@@ -76,7 +81,7 @@ class AnomalyDatasetCreator:
 
     def create_sliding_windows(self, df):
         """Create sliding windows of size WINDOW_SIZE from dataframe"""
-        data = df.values  # Keep all columns including timestamp
+        data = df.drop(columns=[self.TIMESTAMP_COL]).values
         windows = []
         for start in range(0, len(data) - self.WINDOW_SIZE + 1, self.STRIDE):
             windows.append(data[start:start + self.WINDOW_SIZE])
@@ -90,6 +95,12 @@ class AnomalyDatasetCreator:
         # Save combined CSV for inspection
         combined_dir = os.path.dirname(platform_path).replace(self.BASE_INPUT_DIR, self.BASE_OUTPUT_DIR)
         os.makedirs(combined_dir, exist_ok=True)
+        
+        # Save feature columns for later reference
+        feature_cols = [col for col in combined.columns if col != self.TIMESTAMP_COL]
+        with open(os.path.join(combined_dir, "feature_columns.txt"), 'w') as f:
+            f.write('\n'.join(feature_cols))
+        
         combined.to_csv(os.path.join(combined_dir, "combined.csv"), index=False)
 
         combined = self.preprocessor.preprocess_csv(combined, method='ffill')
@@ -103,7 +114,7 @@ class AnomalyDatasetCreator:
                 all_windows.append(windows)
 
         if not all_windows:
-            return np.empty((0, self.WINDOW_SIZE, combined.shape[1]))  # Updated to include timestamp column
+            return np.empty((0, self.WINDOW_SIZE, combined.shape[1] - 1))
         return np.concatenate(all_windows, axis=0)
 
 

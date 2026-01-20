@@ -111,6 +111,9 @@ class normalDatasetCreator:
         all_df = all_df.resample('150ms').first()
         # Reset index
         all_df = all_df.reset_index()
+        # Sort columns to ensure consistent order
+        feature_cols = sorted([col for col in all_df.columns if col != 'timestamp'])
+        all_df = all_df[['timestamp'] + feature_cols]
         # Write output
         output_csv.parent.mkdir(parents=True, exist_ok=True)
         all_df.to_csv(output_csv, index=False)
@@ -156,6 +159,15 @@ def main():
     df = pd.read_csv(args.out, dtype=dtypes)
     df['timestamp'] = pd.to_datetime(df['timestamp'])
     gc.collect()
+    
+    # Sort columns to ensure consistent order (timestamp first, then sorted features)
+    feature_cols = sorted([col for col in df.columns if col != 'timestamp'])
+    df = df[['timestamp'] + feature_cols]
+    
+    # Save the feature column order for later use
+    with open(args.out.parent / "feature_columns.txt", 'w') as f:
+        f.write('\n'.join(feature_cols))
+    
     segments = anomaly_dataset_creator.split_by_time_gaps(df)
     windows = []
     for seg in segments:
