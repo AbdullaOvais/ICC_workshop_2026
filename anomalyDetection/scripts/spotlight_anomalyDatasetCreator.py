@@ -76,7 +76,7 @@ class AnomalyDatasetCreator:
 
     def create_sliding_windows(self, df):
         """Create sliding windows of size WINDOW_SIZE from dataframe"""
-        data = df.drop(columns=[self.TIMESTAMP_COL]).values
+        data = df.values  # Keep all columns including timestamp
         windows = []
         for start in range(0, len(data) - self.WINDOW_SIZE + 1, self.STRIDE):
             windows.append(data[start:start + self.WINDOW_SIZE])
@@ -103,7 +103,7 @@ class AnomalyDatasetCreator:
                 all_windows.append(windows)
 
         if not all_windows:
-            return np.empty((0, self.WINDOW_SIZE, combined.shape[1] - 1))
+            return np.empty((0, self.WINDOW_SIZE, combined.shape[1]))  # Updated to include timestamp column
         return np.concatenate(all_windows, axis=0)
 
 
