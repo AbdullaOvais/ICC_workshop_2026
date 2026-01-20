@@ -92,7 +92,7 @@ class AnomalyDatasetCreator:
         os.makedirs(combined_dir, exist_ok=True)
         combined.to_csv(os.path.join(combined_dir, "combined.csv"), index=False)
 
-        combined = self.preprocessor.preprocess_dataframe(combined, method='ffill')
+        combined = self.preprocessor.preprocess_csv(combined, method='ffill')
 
         segments = self.split_by_time_gaps(combined)
         all_windows = []

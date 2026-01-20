@@ -13,18 +13,22 @@ class Preprocessor:
         self.output_csv = None
         self.method = 'ffill'
         
-    def preprocess_csv(self, input_csv: Path, output_csv: Path, method: str = 'ffill') -> None:
+    def preprocess_csv(self, input_csv, output_csv: str = None, method: str = 'ffill'):
         """
         Preprocess the combined CSV by imputing missing values (NaNs).
 
         Args:
-            input_csv: Path to the input CSV file.
+            input_csv: Path to the input CSV file or DataFrame.
             output_csv: Path to save the preprocessed CSV.
             method: Imputation method. Options: 'ffill' (forward fill), 'bfill' (backward fill), 'mean', 'median', 'interpolate'.
         """
-        print(f"Loading {input_csv}...")
-        df = pd.read_csv(input_csv, low_memory=False)
-        print(f"Original shape: {df.shape}")
+        if isinstance(input_csv, pd.DataFrame):
+            df = input_csv.copy()
+            print(f"Preprocessing DataFrame with shape: {df.shape}")
+        else:
+            print(f"Loading {input_csv}...")
+            df = pd.read_csv(input_csv, low_memory=False)
+            print(f"Original shape: {df.shape}")
 
         # Ensure timestamp is datetime
         if 'timestamp' in df.columns:
@@ -54,7 +58,9 @@ class Preprocessor:
         # Reset index if timestamp was set
         df = df.reset_index()
 
-        # Save
+        if(output_csv==None):
+            return df
+
         output_csv.parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(output_csv, index=False)
         print(f"Saved preprocessed CSV to {output_csv} with shape: {df.shape}")
