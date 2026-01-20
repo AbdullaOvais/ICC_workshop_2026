@@ -1,0 +1,122 @@
+import argparse
+import io
+import sys
+from pathlib import Path
+import zipfile
+
+import pandas as pd
+
+
+def read_platform_csv(fobj: io.BytesIO) -> pd.DataFrame:
+    df = pd.read_csv(fobj, low_memory=False)
+    # Drop unnamed index column if present
+    for col in list(df.columns):
+        if str(col).startswith("Unnamed") or str(col).strip() == "":
+            df = df.drop(columns=[col])
+    # Ensure timestamp exists and is datetime
+    if "timestamp" not in df.columns:
+        raise ValueError("platform.csv missing 'timestamp' column")
+    df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+    # Disambiguate anomaly column
+    if "anomaly" in df.columns:
+        df = df.rename(columns={"anomaly": "anomaly_platform"})
+    return df
+
+
+def read_radio_csv(fobj: io.BytesIO) -> pd.DataFrame:
+    df = pd.read_csv(fobj, low_memory=False)
+    if "timestamp" not in df.columns:
+        raise ValueError("radio.csv missing 'timestamp' column")
+    df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
+    # Disambiguate anomaly column
+    if "anomaly" in df.columns:
+        df = df.rename(columns={"anomaly": "anomaly_radio"})
+    return df
+
+
+def merge_platform_radio(platform_df: pd.DataFrame, radio_df: pd.DataFrame) -> pd.DataFrame:
+    # Sort both DataFrames by timestamp
+    platform_df = platform_df.sort_values('timestamp')
+    radio_df = radio_df.sort_values('timestamp')
+    
+    # Use asof merge to attach nearest platform data to radio timestamps within 200ms
+    merged = pd.merge_asof(
+        radio_df,
+        platform_df,
+        on='timestamp',
+        tolerance=pd.Timedelta('200ms'),
+        direction='nearest'
+    )
+    
+    # Forward-fill platform columns to handle missing values (repeat previous)
+    platform_cols = [col for col in merged.columns if col.endswith('_platform') or 'platform' in col.lower() and not col.startswith('anomaly_radio')]
+    merged[platform_cols] = merged[platform_cols].ffill()
+    
+    return merged
+
+
+def process_zip(zip_path: Path) -> pd.DataFrame:
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        # Detect expected member names (platform.csv and radio.csv)
+        members = {Path(p).name: p for p in zf.namelist()}
+        if "platform.csv" not in members or "radio.csv" not in members:
+            raise FileNotFoundError(
+                f"Zip {zip_path.name} missing platform.csv or radio.csv"
+            )
+        with zf.open(members["platform.csv"]) as pf:
+            platform_df = read_platform_csv(pf)
+        with zf.open(members["radio.csv"]) as rf:
+            radio_df = read_radio_csv(rf)
+    merged = merge_platform_radio(platform_df, radio_df)
+    return merged
+
+
+def combine_all(zips_dir: Path, output_csv: Path) -> None:
+    zip_files = sorted(zips_dir.glob("*.zip"))
+    if not zip_files:
+        print(f"No zip files found in {zips_dir}")
+        sys.exit(1)
+
+    parts = []
+    for zp in zip_files:
+        print(f"Processing {zp.name}...")
+        merged = process_zip(zp)
+        parts.append(merged)
+
+    all_df = pd.concat(parts, ignore_index=True)
+    # Set timestamp as index and sort
+    all_df = all_df.set_index('timestamp').sort_index()
+    # Forward fill any remaining NaNs in platform columns
+    platform_cols = [col for col in all_df.columns if col.endswith('_platform') or 'platform' in col.lower() and not col.startswith('anomaly_radio')]
+    all_df[platform_cols] = all_df[platform_cols].ffill()
+    # Resample to 150ms intervals to ensure uniform sampling
+    all_df = all_df.resample('150ms').first()
+    # Reset index
+    all_df = all_df.reset_index()
+    # Write output
+    output_csv.parent.mkdir(parents=True, exist_ok=True)
+    all_df.to_csv(output_csv, index=False)
+    print(f"Wrote {output_csv} with {len(all_df):,} rows and {len(all_df.columns):,} columns")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Combine platform and radio CSVs from 5UE zip files")
+    parser.add_argument(
+        "--dir",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "Baseline" / "5UE",
+        help="Directory containing zip files (default: Baseline/5UE)",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "Baseline" / "5UE" / "combined_platform_radio.csv",
+        help="Output CSV path",
+    )
+    args = parser.parse_args()
+
+    combine_all(args.dir, args.out)
+
+
+if __name__ == "__main__":
+    main()
