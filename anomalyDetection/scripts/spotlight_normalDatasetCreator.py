@@ -3,9 +3,15 @@ import io
 import sys
 from pathlib import Path
 import zipfile
+import numpy as np
 
 import pandas as pd
+from preprocess import Preprocessor
+from spotlight_anomalyDatasetCreator import AnomalyDatasetCreator
 
+# ==============================
+# NORMAL DATASET CREATOR CLASS
+# ==============================
 class normalDatasetCreator:
     """
     Class to create normal datasets by combining platform and radio CSVs from zip files.
@@ -124,10 +130,41 @@ def main():
     args = parser.parse_args()
 
     creator = normalDatasetCreator()
+    anomaly_dataset_creator = AnomalyDatasetCreator(
+        BASE_INPUT_DIR="",
+        BASE_OUTPUT_DIR="",
+        MAX_TIME_GAP_SECONDS=5,
+        WINDOW_SIZE=100,
+        STRIDE=1,
+        TIMESTAMP_COL="timestamp",
+        TOLERANCE_MS=200
+    )
+
     creator.combine_all(args.dir, args.out)
     preprocessor = Preprocessor()
     preprocessor.preprocess_csv(args.out, args.out, method='ffill')
     
+    df = pd.read_csv(args.out)
+    df['timestamp'] = pd.to_datetime(df['timestamp'])
+    segments = anomaly_dataset_creator.split_by_time_gaps(df)
+    windows = []
+    for seg in segments:
+        if len(seg) >= 100:
+            ws = anomaly_dataset_creator.create_sliding_windows(seg)
+            windows.append(ws)
+    if windows:
+        all_windows = np.concatenate(windows, axis=0)
+        print(f"Created {all_windows.shape[0]:,} windows of shape {all_windows.shape[1:]} each")
+    else:
+        print("No windows created")
+    
+    dataset = np.concatenate(windows, axis=0)
+    print(f"Final dataset shape: {dataset.shape}")
+    anomaly_dataset_creator.save_windows(
+        dataset,
+        args.out.parent / "5UE_normal_dataset_windows.npy"
+    )
+
 
 
 if __name__ == "__main__":

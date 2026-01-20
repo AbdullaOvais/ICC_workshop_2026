@@ -9,3 +9,4 @@ anomalyDetection/my_normalxy.csv
 anomalyDetection/my_testxy.csv
 *zip
 *.npy
+*.pyc
