@@ -97,6 +97,12 @@ class NormalDataset(Dataset):
         local_idx = idx - prev_cum
         window_idx = indices[local_idx]
         window = self.memmaps[path][window_idx]
+        # Replace nan with 0
+        window = np.nan_to_num(window, nan=0.0)
+        # Normalize per feature to [0,1]
+        min_vals = np.min(window, axis=0)
+        max_vals = np.max(window, axis=0)
+        window = (window - min_vals) / (max_vals - min_vals + 1e-6)
         return torch.tensor(window, dtype=torch.float32)
 
 
@@ -264,8 +270,6 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
             x = batch.to(device)
             x = x.unsqueeze(1)
             x_flat = x.view(x.size(0), -1, n_features)
-            x_flat = (x_flat - x_flat.mean(dim=1, keepdim=True)) / torch.clamp(x_flat.std(dim=1, keepdim=True), min=1e-6)
-            x = x_flat.view_as(x)
             optimizer.zero_grad()
             results = model(x)
             loss = model.loss_function(*results, M_N=1.0, batch_idx=batch_idx)['loss']
@@ -284,8 +288,6 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
                 x = batch.to(device)
                 x = x.unsqueeze(1)
                 x_flat = x.view(x.size(0), -1, n_features)
-                x_flat = (x_flat - x_flat.mean(dim=1, keepdim=True)) / torch.clamp(x_flat.std(dim=1, keepdim=True), min=1e-6)
-                x = x_flat.view_as(x)
                 results = model(x)
                 loss = model.loss_function(*results, M_N=1.0, batch_idx=batch_idx)['loss']
                 val_loss += loss.item()
