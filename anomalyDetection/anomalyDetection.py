@@ -102,7 +102,7 @@ class NormalDataset(Dataset):
         return torch.tensor(window, dtype=torch.float32)
 
 
-def train_and_eval_ae(train_file_indices, val_file_indices, params, num_epochs=10):
+def train_and_eval_ae(train_file_indices, val_file_indices, params, num_epochs=50):
     """Train AE for num_epochs and return validation loss."""
     dataset_train = NormalDataset(train_file_indices)
     dataset_val = NormalDataset(val_file_indices)
@@ -144,7 +144,7 @@ def train_and_eval_ae(train_file_indices, val_file_indices, params, num_epochs=1
     return val_loss
 
 
-def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50):
+def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=1000):
     """Train the Context Autoencoder with early stopping and checkpoints."""
     dataset_train = NormalDataset(train_file_indices)
     dataset_val = NormalDataset(val_file_indices)
@@ -174,6 +174,10 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
     patience = 50
     patience_counter = 0
     
+    train_losses = []
+    val_losses = []
+    lrs = []
+    
     for epoch in range(num_epochs):
         model.train()
         epoch_loss = 0
@@ -187,6 +191,7 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
             optimizer.step()
             epoch_loss += loss.item()
         epoch_loss /= len(dataloader_train)
+        train_losses.append(epoch_loss)
         
         # Val
         model.eval()
@@ -198,8 +203,10 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
                 loss = criterion(output, x)
                 val_loss += loss.item()
         val_loss /= len(dataloader_val)
+        val_losses.append(val_loss)
+        lrs.append(optimizer.param_groups[0]['lr'])
         
-        print(f"AE Epoch {epoch+1}, Train Loss: {epoch_loss:.4f}, Val Loss: {val_loss:.4f}")
+        print(f"AE Epoch {epoch+1}, Train Loss: {epoch_loss:.4f}, Val Loss: {val_loss:.4f}, LR: {lrs[-1]:.6f}")
         
         # Step the scheduler
         scheduler.step(val_loss)
@@ -219,10 +226,33 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
                 print("Early stopping for AE")
                 break
     
+    # Plot losses
+    plt.figure(figsize=(12, 5))
+    plt.subplot(1, 2, 1)
+    plt.plot(train_losses, label='Train Loss')
+    plt.plot(val_losses, label='Val Loss')
+    plt.xlabel('Epoch')
+    plt.ylabel('Loss')
+    plt.title('AE Training and Validation Loss')
+    plt.legend()
+    plt.grid(True)
+    
+    plt.subplot(1, 2, 2)
+    plt.plot(lrs, label='Learning Rate')
+    plt.xlabel('Epoch')
+    plt.ylabel('LR')
+    plt.title('AE Learning Rate Schedule')
+    plt.legend()
+    plt.grid(True)
+    
+    plt.tight_layout()
+    plt.savefig('ae_training_insights.png')
+    plt.show()
+    
     return model
 
 
-def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
+def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=1000):
     """Train the Joint VAE GAN with early stopping and checkpoints."""
     dataset_train = NormalDataset(train_file_indices)
     dataset_val = NormalDataset(val_file_indices)
@@ -259,6 +289,10 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
     patience_counter = 0
     batch_idx = 0
     
+    train_losses = []
+    val_losses = []
+    lrs = []
+    
     for epoch in range(num_epochs):
         model.train()
         epoch_loss = 0
@@ -275,6 +309,7 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
             epoch_loss += loss.item()
             batch_idx += 1
         epoch_loss /= len(dataloader_train)
+        train_losses.append(epoch_loss)
         
         # Val
         model.eval()
@@ -288,8 +323,10 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
                 loss = model.loss_function(*results, M_N=1.0, batch_idx=batch_idx)['loss']
                 val_loss += loss.item()
         val_loss /= len(dataloader_val)
+        val_losses.append(val_loss)
+        lrs.append(optimizer.param_groups[0]['lr'])
         
-        print(f"JVGAN Epoch {epoch+1}, Train Loss: {epoch_loss:.4f}, Val Loss: {val_loss:.4f}")
+        print(f"JVGAN Epoch {epoch+1}, Train Loss: {epoch_loss:.4f}, Val Loss: {val_loss:.4f}, LR: {lrs[-1]:.6f}")
         
         # Step the scheduler
         scheduler.step(val_loss)
@@ -308,6 +345,29 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
             if patience_counter >= patience:
                 print("Early stopping for JVGAN")
                 break
+    
+    # Plot losses
+    plt.figure(figsize=(12, 5))
+    plt.subplot(1, 2, 1)
+    plt.plot(train_losses, label='Train Loss')
+    plt.plot(val_losses, label='Val Loss')
+    plt.xlabel('Epoch')
+    plt.ylabel('Loss')
+    plt.title('JVGAN Training and Validation Loss')
+    plt.legend()
+    plt.grid(True)
+    
+    plt.subplot(1, 2, 2)
+    plt.plot(lrs, label='Learning Rate')
+    plt.xlabel('Epoch')
+    plt.ylabel('LR')
+    plt.title('JVGAN Learning Rate Schedule')
+    plt.legend()
+    plt.grid(True)
+    
+    plt.tight_layout()
+    plt.savefig('jvgan_training_insights.png')
+    plt.show()
     
     return model
 
