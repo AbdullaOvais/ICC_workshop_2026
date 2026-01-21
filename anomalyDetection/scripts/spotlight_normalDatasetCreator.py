@@ -141,7 +141,7 @@ def main():
         BASE_INPUT_DIR="",
         BASE_OUTPUT_DIR="",
         MAX_TIME_GAP_SECONDS=5,
-        WINDOW_SIZE=100,
+        WINDOW_SIZE=64,
         STRIDE=1,
         TIMESTAMP_COL="timestamp",
         TOLERANCE_MS=200
@@ -171,7 +171,7 @@ def main():
     segments = anomaly_dataset_creator.split_by_time_gaps(df)
     windows = []
     for seg in segments:
-        if len(seg) >= 100:
+        if len(seg) >= anomaly_dataset_creator.WINDOW_SIZE:
             ws = anomaly_dataset_creator.create_sliding_windows(seg)
             ws = ws.astype(np.float32)
             windows.append(ws)
@@ -181,7 +181,7 @@ def main():
         print(f"Final dataset shape: {dataset.shape}")
         anomaly_dataset_creator.save_windows(
             dataset,
-            args.out.parent / "windows_100.npy"
+            args.out.parent / f"windows_{anomaly_dataset_creator.WINDOW_SIZE}.npy"
         )
     else:
         print("No windows created")

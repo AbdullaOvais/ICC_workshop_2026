@@ -135,7 +135,7 @@ class AnomalyDatasetCreator:
         radio_path = os.path.join(input_folder, "radio.csv")
 
         windows = self.process_single_experiment(platform_path, radio_path)
-        self.save_windows(windows, os.path.join(output_folder, "windows_100.npy"))
+        self.save_windows(windows, os.path.join(output_folder, f"windows_{self.WINDOW_SIZE}.npy"))
         print(f"{folder_name}: {windows.shape}")
 
 
@@ -147,7 +147,7 @@ class AnomalyDatasetCreator:
         radio_path = os.path.join(input_folder, "radio.csv")
 
         windows = self.process_single_experiment(platform_path, radio_path)
-        self.save_windows(windows, os.path.join(output_folder, "windows_100.npy"))
+        self.save_windows(windows, os.path.join(output_folder, f"windows_{self.WINDOW_SIZE}.npy"))
         print(f"MAC: {windows.shape}")
 
 
@@ -174,7 +174,7 @@ class AnomalyDatasetCreator:
         else:
             final_windows = np.empty((0, self.WINDOW_SIZE, 0))
 
-        self.save_windows(final_windows, os.path.join(base_output, "windows_100.npy"))
+        self.save_windows(final_windows, os.path.join(base_output, f"windows_{self.WINDOW_SIZE}.npy"))
         print(f"{category_name}: {final_windows.shape}")
 
 
@@ -187,7 +187,7 @@ def main():
         BASE_INPUT_DIR="../Anomaly",
         BASE_OUTPUT_DIR="../Anomaly",
         MAX_TIME_GAP_SECONDS=5,
-        WINDOW_SIZE=100,
+        WINDOW_SIZE=64,
         STRIDE=1,
         TIMESTAMP_COL="timestamp",
         TOLERANCE_MS=200
