@@ -55,6 +55,16 @@ class Preprocessor:
         # For any remaining NaNs (e.g., at the start for ffill), use mean
         df = df.fillna(df.mean(numeric_only=True))
 
+        # Normalize numerical columns to [0,1]
+        print("Normalizing numerical columns to [0,1]")
+        for col in numerical_cols:
+            min_val = df[col].min()
+            max_val = df[col].max()
+            if max_val > min_val:
+                df[col] = (df[col] - min_val) / (max_val - min_val)
+            else:
+                df[col] = 0.0  # Constant columns
+
         # Reset index if timestamp was set
         df = df.reset_index()
 

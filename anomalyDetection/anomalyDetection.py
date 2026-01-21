@@ -97,12 +97,8 @@ class NormalDataset(Dataset):
         local_idx = idx - prev_cum
         window_idx = indices[local_idx]
         window = self.memmaps[path][window_idx]
-        # Replace nan with 0
+        # Replace nan with 0 (though should be imputed)
         window = np.nan_to_num(window, nan=0.0)
-        # Normalize per feature to [0,1]
-        min_vals = np.min(window, axis=0)
-        max_vals = np.max(window, axis=0)
-        window = (window - min_vals) / (max_vals - min_vals + 1e-6)
         return torch.tensor(window, dtype=torch.float32)
 
 
@@ -175,7 +171,7 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
     dataloader_val = DataLoader(dataset_val, batch_size=params['batch_size'], shuffle=False)
     
     best_val_loss = float('inf')
-    patience = 5
+    patience = 50
     patience_counter = 0
     
     for epoch in range(num_epochs):
@@ -259,7 +255,7 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
     dataloader_val = DataLoader(dataset_val, batch_size=params['batch_size'], shuffle=False)
     
     best_val_loss = float('inf')
-    patience = 5
+    patience = 50
     patience_counter = 0
     batch_idx = 0
     
