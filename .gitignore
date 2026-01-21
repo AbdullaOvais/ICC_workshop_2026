@@ -3,10 +3,14 @@ setup/srsRAN_4G
 anomaly_detection/venv
 venv
 *.csv
-*.log
+*.logs
 *.h5
 anomalyDetection/my_normalxy.csv
 anomalyDetection/my_testxy.csv
 *zip
 *.npy
 *.pyc
+*.pth
+*.txt
+*.log
+*.png

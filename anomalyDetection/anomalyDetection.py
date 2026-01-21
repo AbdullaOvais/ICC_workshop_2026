@@ -24,7 +24,7 @@ print(f"Using device: {device}")
 def load_normal_data(base_dir, train_ratio=0.8, window_size=64):
     """Load and filter normal data from .npy files, returning train and val file indices."""
     file_indices = []
-    for folder in ['7UE-Ping']:
+    for folder in ['7UE-Ping', '5UE', '1UE']:
         npy_path = os.path.join(base_dir, folder, f'windows_{window_size}.npy')
         txt_path = os.path.join(base_dir, folder, 'feature_columns.txt')
         if not os.path.exists(npy_path) or not os.path.exists(txt_path):
