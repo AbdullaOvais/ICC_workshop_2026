@@ -71,15 +71,21 @@ class JointVAE(BaseVAE):
             in_channels = h_dim
 
         self.encoder = nn.Sequential(*modules)
-        self.fc_mu = nn.Linear(hidden_dims[-1]*4, self.latent_dim)
-        self.fc_var = nn.Linear(hidden_dims[-1]*4, self.latent_dim)
-        self.fc_z = nn.Linear(hidden_dims[-1]*4, self.categorical_dim)
+        # Calculate flattened size
+        with torch.no_grad():
+            dummy_input = torch.randn(1, 1, 100, 454)  # Assuming fixed input size
+            dummy_output = self.encoder(dummy_input)
+            self.flattened_size = dummy_output.view(1, -1).size(1)
+            self.encoder_output_shape = dummy_output.shape[1:]  # (C, H, W)
+        self.fc_mu = nn.Linear(self.flattened_size, self.latent_dim)
+        self.fc_var = nn.Linear(self.flattened_size, self.latent_dim)
+        self.fc_z = nn.Linear(self.flattened_size, self.categorical_dim)
 
         # Build Decoder
         modules = []
 
         self.decoder_input = nn.Linear(self.latent_dim + self.categorical_dim,
-                                       hidden_dims[-1] * 4)
+                                       self.flattened_size)
 
         hidden_dims.reverse()
 
@@ -140,9 +146,11 @@ class JointVAE(BaseVAE):
         :return: (Tensor) [B x C x H x W]
         """
         result = self.decoder_input(z)
-        result = result.view(-1, 512, 2, 2)
+        result = result.view(-1, *self.encoder_output_shape)
         result = self.decoder(result)
         result = self.final_layer(result)
+        # Interpolate to match input size
+        result = F.interpolate(result, size=(100, 454), mode='bilinear', align_corners=False)
         return result
 
     def reparameterize(self,

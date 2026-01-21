@@ -16,6 +16,10 @@ from scripts.Context_AE import LSTMAutoEncoder
 
 from torch.utils.data import Dataset
 
+# Device configuration
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+print(f"Using device: {device}")
+
 
 def load_normal_data(base_dir, train_ratio=0.8):
     """Load and filter normal data from .npy files, returning train and val file indices."""
@@ -104,6 +108,7 @@ def train_and_eval_ae(train_file_indices, val_file_indices, params, num_epochs=1
     seq_len, n_features = sample.shape
     
     model = LSTMAutoEncoder(seq_len=seq_len, n_features=n_features)
+    model.to(device)
     lr = params.get('lr', 1e-3)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     criterion = nn.MSELoss()
@@ -113,7 +118,7 @@ def train_and_eval_ae(train_file_indices, val_file_indices, params, num_epochs=1
     model.train()
     for epoch in range(num_epochs):
         for batch in dataloader_train:
-            x = batch[0]
+            x = batch.to(device)
             x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
             optimizer.zero_grad()
             output = model(x)
@@ -127,7 +132,7 @@ def train_and_eval_ae(train_file_indices, val_file_indices, params, num_epochs=1
     dataloader_val = DataLoader(dataset_val, batch_size=params['batch_size'], shuffle=False)
     with torch.no_grad():
         for batch in dataloader_val:
-            x = batch[0]
+            x = batch.to(device)
             x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
             output = model(x)
             loss = criterion(output, x)
@@ -154,11 +159,12 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
         model.load_state_dict(torch.load(best_model_path))
         print("Loaded existing best model, continuing training.")
     
+    model.to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=params['lr'])
     criterion = nn.MSELoss()
     
     # Adaptive learning rate scheduler
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', factor=0.5, patience=3, verbose=True)
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', factor=0.5, patience=3)
     
     dataloader_train = DataLoader(dataset_train, batch_size=params['batch_size'], shuffle=True)
     dataloader_val = DataLoader(dataset_val, batch_size=params['batch_size'], shuffle=False)
@@ -171,7 +177,7 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
         model.train()
         epoch_loss = 0
         for batch in dataloader_train:
-            x = batch[0]
+            x = batch.to(device)
             x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
             optimizer.zero_grad()
             output = model(x)
@@ -186,7 +192,7 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
         val_loss = 0
         with torch.no_grad():
             for batch in dataloader_val:
-                x = batch[0]
+                x = batch.to(device)
                 x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
                 output = model(x)
                 loss = criterion(output, x)
@@ -237,10 +243,11 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
         model.load_state_dict(torch.load(best_model_path))
         print("Loaded existing best JVGAN model, continuing training.")
     
+    model.to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=params['lr'])
     
     # Adaptive learning rate scheduler
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', factor=0.5, patience=3, verbose=True)
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', factor=0.5, patience=3)
     
     dataloader_train = DataLoader(dataset_train, batch_size=params['batch_size'], shuffle=True)
     dataloader_val = DataLoader(dataset_val, batch_size=params['batch_size'], shuffle=False)
@@ -248,22 +255,24 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
     best_val_loss = float('inf')
     patience = 5
     patience_counter = 0
+    batch_idx = 0
     
     for epoch in range(num_epochs):
         model.train()
         epoch_loss = 0
         for batch in dataloader_train:
-            x = batch[0]
+            x = batch.to(device)
             x = x.unsqueeze(1)
             x_flat = x.view(x.size(0), -1, n_features)
             x_flat = (x_flat - x_flat.mean(dim=1, keepdim=True)) / torch.clamp(x_flat.std(dim=1, keepdim=True), min=1e-6)
             x = x_flat.view_as(x)
             optimizer.zero_grad()
             results = model(x)
-            loss = model.loss_function(*results)
+            loss = model.loss_function(*results, M_N=1.0, batch_idx=batch_idx)['loss']
             loss.backward()
             optimizer.step()
             epoch_loss += loss.item()
+            batch_idx += 1
         epoch_loss /= len(dataloader_train)
         
         # Val
@@ -271,13 +280,13 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
         val_loss = 0
         with torch.no_grad():
             for batch in dataloader_val:
-                x = batch[0]
+                x = batch.to(device)
                 x = x.unsqueeze(1)
                 x_flat = x.view(x.size(0), -1, n_features)
                 x_flat = (x_flat - x_flat.mean(dim=1, keepdim=True)) / torch.clamp(x_flat.std(dim=1, keepdim=True), min=1e-6)
                 x = x_flat.view_as(x)
                 results = model(x)
-                loss = model.loss_function(*results)
+                loss = model.loss_function(*results, M_N=1.0, batch_idx=batch_idx)['loss']
                 val_loss += loss.item()
         val_loss /= len(dataloader_val)
         
