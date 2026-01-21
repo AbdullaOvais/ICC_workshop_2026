@@ -16,6 +16,8 @@ class JointVAE(BaseVAE):
                  in_channels: int,
                  latent_dim: int,
                  categorical_dim: int,
+                 height: int,
+                 width: int,
                  latent_min_capacity: float =0.,
                  latent_max_capacity: float = 25.,
                  latent_gamma: float = 30.,
@@ -32,6 +34,8 @@ class JointVAE(BaseVAE):
                  **kwargs) -> None:
         super(JointVAE, self).__init__()
 
+        self.height = height
+        self.width = width
         self.latent_dim = latent_dim
         self.categorical_dim = categorical_dim
         self.temp = temperature
@@ -73,7 +77,7 @@ class JointVAE(BaseVAE):
         self.encoder = nn.Sequential(*modules)
         # Calculate flattened size
         with torch.no_grad():
-            dummy_input = torch.randn(1, 1, 100, 454)  # Assuming fixed input size
+            dummy_input = torch.randn(1, self.original_in_channels, self.height, self.width)
             dummy_output = self.encoder(dummy_input)
             self.flattened_size = dummy_output.view(1, -1).size(1)
             self.encoder_output_shape = dummy_output.shape[1:]  # (C, H, W)
@@ -150,7 +154,7 @@ class JointVAE(BaseVAE):
         result = self.decoder(result)
         result = self.final_layer(result)
         # Interpolate to match input size
-        result = F.interpolate(result, size=(100, 454), mode='bilinear', align_corners=False)
+        result = F.interpolate(result, size=(self.height, self.width), mode='bilinear', align_corners=False)
         return result
 
     def reparameterize(self,

@@ -21,11 +21,11 @@ device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 print(f"Using device: {device}")
 
 
-def load_normal_data(base_dir, train_ratio=0.8):
+def load_normal_data(base_dir, train_ratio=0.8, window_size=64):
     """Load and filter normal data from .npy files, returning train and val file indices."""
     file_indices = []
     for folder in ['7UE-Ping']:
-        npy_path = os.path.join(base_dir, folder, 'windows_100.npy')
+        npy_path = os.path.join(base_dir, folder, f'windows_{window_size}.npy')
         txt_path = os.path.join(base_dir, folder, 'feature_columns.txt')
         if not os.path.exists(npy_path) or not os.path.exists(txt_path):
             print(f"Skipping {folder}: files not found")
@@ -119,11 +119,11 @@ def train_and_eval_ae(train_file_indices, val_file_indices, params, num_epochs=1
     for epoch in range(num_epochs):
         for batch in dataloader_train:
             x = batch.to(device)
-            x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
             optimizer.zero_grad()
             output = model(x)
             loss = criterion(output, x)
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
     
     # Eval on val
@@ -133,7 +133,6 @@ def train_and_eval_ae(train_file_indices, val_file_indices, params, num_epochs=1
     with torch.no_grad():
         for batch in dataloader_val:
             x = batch.to(device)
-            x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
             output = model(x)
             loss = criterion(output, x)
             val_loss += loss.item()
@@ -178,11 +177,11 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
         epoch_loss = 0
         for batch in dataloader_train:
             x = batch.to(device)
-            x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
             optimizer.zero_grad()
             output = model(x)
             loss = criterion(output, x)
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
             epoch_loss += loss.item()
         epoch_loss /= len(dataloader_train)
@@ -193,7 +192,6 @@ def train_context_ae(train_file_indices, val_file_indices, params, num_epochs=50
         with torch.no_grad():
             for batch in dataloader_val:
                 x = batch.to(device)
-                x = (x - x.mean(dim=1, keepdim=True)) / torch.clamp(x.std(dim=1, keepdim=True), min=1e-6)
                 output = model(x)
                 loss = criterion(output, x)
                 val_loss += loss.item()
@@ -233,6 +231,8 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
         in_channels=1,
         latent_dim=128,
         categorical_dim=10,
+        height=seq_len,
+        width=n_features,
         hidden_dims=[32, 64, 128, 256]
     )
     
@@ -270,6 +270,7 @@ def train_jvgan(train_file_indices, val_file_indices, params, num_epochs=50):
             results = model(x)
             loss = model.loss_function(*results, M_N=1.0, batch_idx=batch_idx)['loss']
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
             epoch_loss += loss.item()
             batch_idx += 1
@@ -340,7 +341,7 @@ if __name__ == "__main__":
     print(f"Best params for AE: {best_params_ae}")
     
     # Set fixed lr since using adaptive scheduler
-    best_params_ae['lr'] = 1e-3
+    best_params_ae['lr'] = 1e-4
     
     # Train AE with best params
     print("Training Context Autoencoder...")
