@@ -51,8 +51,8 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths & Pairwise Topology
 # ===============================
-RAW_TRAIN_FILE = "anomalyDetection/dataset/my_normalxy.csv"
-RAW_TEST_FILE = "anomalyDetection/dataset/my_testxy.csv"
+RAW_TRAIN_FILE = "anomalyDetection/dataset/normal_3cu4_4du4.csv"
+RAW_TEST_FILE = "anomalyDetection/dataset/test_3cu4_4du4_actual.csv"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [
@@ -527,7 +527,13 @@ for pair in df_analysis['pair_id'].unique():
     f1 = f1_score(subset['Actual'], subset['Predicted'], zero_division=0)
     
     pairwise_results.append({
-        'Pair': pair, 'Recall': recall, 'F1': f1, 'TP': tp, 'FP': fp
+        'Pair': pair, 
+        'Recall': recall, 
+        'F1': f1, 
+        'TP': tp, 
+        'FP': fp, 
+        'FN': fn,  # <--- This fixes the error
+        'TN': tn
     })
     
     # 2. Stress Type Analysis (The logic you asked for)
