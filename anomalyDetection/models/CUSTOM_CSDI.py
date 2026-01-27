@@ -31,7 +31,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), '../LoRA'))
 
 from CSDI.main_model import CSDI_base
 from CSDI.utils import train as csdi_train
-import loralib as lora
+import LoRA.loralib as lora
 
 
 class LoRACSDIDataset(Dataset):

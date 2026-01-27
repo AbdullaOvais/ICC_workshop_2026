@@ -18,7 +18,7 @@ from models.efficient_TSAE import EfficientTSAE, DepthwiseSeparableConv, Channel
 
 warnings.filterwarnings('ignore')
 
-from anomalyDetection.scripts.analysis_utils import run_comprehensive_analysis
+from scripts.analysis_utils import run_comprehensive_analysis
 
 # ===============================
 # 1. Hardware Configuration
@@ -67,8 +67,8 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths
 # ===============================
-RAW_TRAIN_FILE = "anomalyDetection/dataset/my_normalxy.csv"
-RAW_TEST_FILE = "anomalyDetection/dataset/my_testxy.csv"
+RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
+RAW_TEST_FILE = "dataset/test_3cu4_4du4_actual.csv"
 
 PAIRS = [
     {'cu': 'srscu0', 'du': 'srsdu0', 'pci': 'PCI-1'},
@@ -190,252 +190,268 @@ def create_group_aware_sequences(data, labels, pair_ids, time_steps):
                 
     return np.array(X_seq), np.array(y_lab), np.array(pair_seq)
 
-# --- LOAD DATA ---
-print("\n" + "="*60)
-print("LOADING DATA")
-print("="*60)
-X_train_raw, y_train, train_meta, train_pairs = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
-X_test_raw, y_test, test_meta, test_pairs = load_and_preprocess(RAW_TEST_FILE, is_raw=True)
-
-scaler = StandardScaler()
-X_train_scaled = scaler.fit_transform(X_train_raw)
-X_test_scaled = scaler.transform(X_test_raw)
-
-X_train_scaled_df = pd.DataFrame(X_train_scaled, columns=X_train_raw.columns)
-X_test_scaled_df = pd.DataFrame(X_test_scaled, columns=X_test_raw.columns)
-X_train_scaled_df['pair_id'] = train_pairs.values
-X_test_scaled_df['pair_id'] = test_pairs.values
-
-print(f"\nCreating sequences (TIME_STEPS={TIME_STEPS})...")
-X_train_seq, y_train_seq, train_seq_pairs = create_group_aware_sequences(
-    X_train_scaled_df.drop(columns=['pair_id']), y_train, train_pairs, TIME_STEPS
-)
-X_test_seq, y_test_seq, test_seq_pairs = create_group_aware_sequences(
-    X_test_scaled_df.drop(columns=['pair_id']), y_test, test_pairs, TIME_STEPS
-)
-
-# Filter Normal & Sequential Split
-normal_mask = (y_train_seq == 0)
-X_train_normal = X_train_seq[normal_mask]
-
-split_idx = int(len(X_train_normal) * 0.8)
-X_train_train = X_train_normal[:split_idx]
-X_train_val = X_train_normal[split_idx:]
-
-print(f"Train Normal sequences: {X_train_train.shape}")
-print(f"Val Normal sequences: {X_train_val.shape}")
-
-# Create Tensors
-X_train_train_tensor = torch.tensor(X_train_train, dtype=torch.float32)
-X_train_val_tensor = torch.tensor(X_train_val, dtype=torch.float32)
-X_test_tensor = torch.tensor(X_test_seq, dtype=torch.float32)
-
 # ===============================
-# 4. Initialize Model
+# MAIN EXECUTION FUNCTION
 # ===============================
-print("\n" + "="*60)
-print("INITIALIZING EfficientTSAE")
-print("="*60)
-input_dim = X_train_raw.shape[1]
-print(f"Input Shape: [Batch, Time={TIME_STEPS}, Feat={input_dim}]")
-
-# Model expects image-like input: (B, Channels=1, Height=Time, Width=Feat)
-model = EfficientTSAE(
-    in_channels=1, 
-    height=TIME_STEPS, 
-    width=input_dim, 
-    latent_dim=64,
-    use_variational=False # Set to True if you want VAE behavior
-).to(DEVICE)
-
-optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
-criterion = nn.MSELoss()
-scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-    optimizer, mode='min', factor=0.5, patience=5
-)
-
-# ===============================
-# 5. Training Loop
-# ===============================
-print("\n" + "="*60)
-print(f"TRAINING ON {DEVICE}")
-print("="*60)
-
-loader = DataLoader(
-    TensorDataset(X_train_train_tensor), 
-    batch_size=BATCH_SIZE, 
-    shuffle=True,
-    num_workers=4, 
-    pin_memory=True if DEVICE == 'cuda' else False
-)
-
-train_losses = []
-best_val_loss = float('inf')
-early_stop_counter = 0
-checkpoint_dir = "checkpoints_tsae"
-os.makedirs(checkpoint_dir, exist_ok=True)
-
-# Pre-move validation data to GPU and RESHAPE
-X_train_val_gpu = X_train_val_tensor.unsqueeze(1).to(DEVICE) # (B, 1, T, F)
-
-for epoch in range(NUM_EPOCHS):
-    model.train()
-    epoch_loss = 0
+def main():
+    # --- LOAD DATA ---
+    print("\n" + "="*60)
+    print("LOADING DATA")
+    print("="*60)
+    X_train_raw, y_train, train_meta, train_pairs = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
+    X_test_raw, y_test, test_meta, test_pairs = load_and_preprocess(RAW_TEST_FILE, is_raw=True)
     
-    for (batch,) in loader:
-        # Reshape: (B, T, F) -> (B, 1, T, F)
-        x_img = batch.unsqueeze(1).to(DEVICE)
-        
-        optimizer.zero_grad()
-        
-        # Forward
-        recon = model(x_img)
-        
-        # Loss: Compare reconstruction to original input
-        loss = criterion(recon, x_img)
-        
-        loss.backward()
-        optimizer.step()
-        epoch_loss += loss.item()
+    scaler = StandardScaler()
+    X_train_scaled = scaler.fit_transform(X_train_raw)
+    X_test_scaled = scaler.transform(X_test_raw)
     
-    avg_epoch_loss = epoch_loss / len(loader)
-    train_losses.append(avg_epoch_loss)
+    X_train_scaled_df = pd.DataFrame(X_train_scaled, columns=X_train_raw.columns)
+    X_test_scaled_df = pd.DataFrame(X_test_scaled, columns=X_test_raw.columns)
+    X_train_scaled_df['pair_id'] = train_pairs.values
+    X_test_scaled_df['pair_id'] = test_pairs.values
     
-    # Validation
-    model.eval()
-    with torch.no_grad():
-        val_recon = model(X_train_val_gpu)
-        val_loss = criterion(val_recon, X_train_val_gpu).item()
+    print(f"\nCreating sequences (TIME_STEPS={TIME_STEPS})...")
+    X_train_seq, y_train_seq, train_seq_pairs = create_group_aware_sequences(
+        X_train_scaled_df.drop(columns=['pair_id']), y_train, train_pairs, TIME_STEPS
+    )
+    X_test_seq, y_test_seq, test_seq_pairs = create_group_aware_sequences(
+        X_test_scaled_df.drop(columns=['pair_id']), y_test, test_pairs, TIME_STEPS
+    )
     
-    scheduler.step(val_loss)
+    # Filter Normal & Sequential Split
+    normal_mask = (y_train_seq == 0)
+    X_train_normal = X_train_seq[normal_mask]
     
-    if val_loss < best_val_loss:
-        best_val_loss = val_loss
-        early_stop_counter = 0
-        torch.save(model.state_dict(), os.path.join(checkpoint_dir, "best_tsae.pt"))
+    split_idx = int(len(X_train_normal) * 0.8)
+    X_train_train = X_train_normal[:split_idx]
+    X_train_val = X_train_normal[split_idx:]
+    
+    print(f"Train Normal sequences: {X_train_train.shape}")
+    print(f"Val Normal sequences: {X_train_val.shape}")
+    
+    # Create Tensors
+    X_train_train_tensor = torch.tensor(X_train_train, dtype=torch.float32)
+    X_train_val_tensor = torch.tensor(X_train_val, dtype=torch.float32)
+    X_test_tensor = torch.tensor(X_test_seq, dtype=torch.float32)
+    
+    # ===============================
+    # 4. Initialize Model
+    # ===============================
+    print("\n" + "="*60)
+    print("INITIALIZING EfficientTSAE")
+    print("="*60)
+    input_dim = X_train_raw.shape[1]
+    print(f"Input Shape: [Batch, Time={TIME_STEPS}, Feat={input_dim}]")
+    
+    # Model expects image-like input: (B, Channels=1, Height=Time, Width=Feat)
+    model = EfficientTSAE(
+        in_channels=1, 
+        height=TIME_STEPS, 
+        width=input_dim, 
+        latent_dim=64,
+        use_variational=False # Set to True if you want VAE behavior
+    ).to(DEVICE)
+    
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    criterion = nn.MSELoss()
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimizer, mode='min', factor=0.5, patience=5
+    )
+    
+    # ===============================
+    # 5. Training Loop
+    # ===============================
+    print("\n" + "="*60)
+    print(f"TRAINING ON {DEVICE}")
+    print("="*60)
+    
+    # Check if model already exists
+    checkpoint_dir = "checkpoints_tsae"
+    best_model_path = os.path.join(checkpoint_dir, "best_tsae.pt")
+    
+    if os.path.exists(best_model_path):
+        print(f"Loading existing TSAE model from {best_model_path}")
+        model.load_state_dict(torch.load(best_model_path, map_location=DEVICE))
+        print("Model loaded successfully. Skipping training.")
     else:
-        early_stop_counter += 1
+        print(f"TSAE model not found at {best_model_path}. Training new model...")
     
-    if (epoch + 1) % 5 == 0:
-        print(f"Epoch {epoch+1}/{NUM_EPOCHS}, Train Loss: {avg_epoch_loss:.6f}, Val Loss: {val_loss:.6f}")
+        loader = DataLoader(
+            TensorDataset(X_train_train_tensor), 
+            batch_size=BATCH_SIZE, 
+            shuffle=True,
+            num_workers=4, 
+            pin_memory=True if DEVICE == 'cuda' else False
+        )
     
-    if early_stop_counter >= EARLY_STOPPING_PATIENCE:
-        print("Early stopping triggered")
-        break
-
-print(f"\nTraining completed. Best Val Loss: {best_val_loss:.6f}")
-
-# Plot Loss
-plt.figure(figsize=(10, 5))
-plt.plot(train_losses, label='Training Loss')
-plt.title('EfficientTSAE Training Loss')
-plt.xlabel('Epoch')
-plt.ylabel('MSE Loss')
-plt.legend()
-plt.savefig("EfficientTSAE_Training_Loss.png") 
-plt.close()
-
-# ===============================
-# 6. Inference & Thresholding
-# ===============================
-print("\n" + "="*60)
-print("INFERENCE")
-print("="*60)
-
-model.load_state_dict(torch.load(os.path.join(checkpoint_dir, "best_tsae.pt")))
-model.eval()
-
-# Move Test Data to GPU and RESHAPE
-X_test_gpu = X_test_tensor.unsqueeze(1).to(DEVICE)
-
-with torch.no_grad():
-    # 1. Validation Scores (for Threshold)
-    val_recon = model(X_train_val_gpu)
-    # MSE per sample (mean over C, H, W)
-    train_val_mse = torch.mean((val_recon - X_train_val_gpu)**2, dim=(1, 2, 3)).cpu().numpy()
+        train_losses = []
+        best_val_loss = float('inf')
+        early_stop_counter = 0
+        os.makedirs(checkpoint_dir, exist_ok=True)
     
-    # 2. Test Scores
-    test_recon = model(X_test_gpu)
-    test_mse = torch.mean((test_recon - X_test_gpu)**2, dim=(1, 2, 3)).cpu().numpy()
-
-print(f"Val MSE Mean: {train_val_mse.mean():.6f}")
-print(f"Test MSE Mean: {test_mse.mean():.6f}")
-
-threshold = np.percentile(train_val_mse, THRESHOLD_PERC)
-print(f"Threshold (Percentile {THRESHOLD_PERC}): {threshold:.6f}")
-
-y_pred = (test_mse > threshold).astype(int)
-
-# ===============================
-# 7. Reporting
-# ===============================
-print("\n" + "="*60)
-print("GLOBAL CLASSIFICATION REPORT")
-print("="*60)
-print(classification_report(y_test_seq, y_pred, target_names=['Normal', 'Anomaly']))
-
-cm = confusion_matrix(y_test_seq, y_pred)
-plt.figure(figsize=(8, 6))
-sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', 
-            xticklabels=['Normal', 'Anomaly'], yticklabels=['Normal', 'Anomaly'])
-plt.title(f"Confusion Matrix")
-plt.xlabel("Predicted")
-plt.ylabel("Actual")
-plt.savefig("EfficientTSAE_CM.png") 
-plt.close()
-
-# ===============================
-# 8. Pairwise Analysis
-# ===============================
-aligned_meta_list = []
-for pair in test_pairs.unique():
-    mask = (test_pairs == pair)
-    p_meta = test_meta[mask]
-    if len(p_meta) > TIME_STEPS:
-        sliced_meta = p_meta.iloc[TIME_STEPS-1 : -1].copy()
-        aligned_meta_list.append(sliced_meta)
-
-df_analysis = pd.concat(aligned_meta_list).reset_index(drop=True)
-
-if len(df_analysis) != len(y_pred):
-    min_len = min(len(df_analysis), len(y_pred))
-    df_analysis = df_analysis.iloc[:min_len]
-    y_pred = y_pred[:min_len]
-    y_test_seq = y_test_seq[:min_len]
-    test_mse = test_mse[:min_len]
-
-df_analysis['Actual'] = y_test_seq
-df_analysis['Predicted'] = y_pred
-df_analysis['MSE'] = test_mse
-
-pairwise_results = []
-stress_map = {1: 'CPU', 2: 'Memory', 3: 'Network'}
-
-for pair in df_analysis['pair_id'].unique():
-    subset = df_analysis[df_analysis['pair_id'] == pair]
-    print(f"\n>>> Pair: {pair} (Samples: {len(subset)})")
+        # Pre-move validation data to GPU and RESHAPE
+        X_train_val_gpu = X_train_val_tensor.unsqueeze(1).to(DEVICE) # (B, 1, T, F)
     
-    cm_pair = confusion_matrix(subset['Actual'], subset['Predicted'], labels=[0,1])
-    tn, fp, fn, tp = cm_pair.ravel()
+        for epoch in range(NUM_EPOCHS):
+            model.train()
+            epoch_loss = 0
+            
+            for (batch,) in loader:
+                # Reshape: (B, T, F) -> (B, 1, T, F)
+                x_img = batch.unsqueeze(1).to(DEVICE)
+                
+                optimizer.zero_grad()
+                
+                # Forward
+                recon = model(x_img)
+                
+                # Loss: Compare reconstruction to original input
+                loss = criterion(recon, x_img)
+                
+                loss.backward()
+                optimizer.step()
+                epoch_loss += loss.item()
+            
+            avg_epoch_loss = epoch_loss / len(loader)
+            train_losses.append(avg_epoch_loss)
+            
+            # Validation
+            model.eval()
+            with torch.no_grad():
+                val_recon = model(X_train_val_gpu)
+                val_loss = criterion(val_recon, X_train_val_gpu).item()
+            
+            scheduler.step(val_loss)
+            
+            if val_loss < best_val_loss:
+                best_val_loss = val_loss
+                early_stop_counter = 0
+                torch.save(model.state_dict(), best_model_path)
+            else:
+                early_stop_counter += 1
+            
+            if (epoch + 1) % 5 == 0:
+                print(f"Epoch {epoch+1}/{NUM_EPOCHS}, Train Loss: {avg_epoch_loss:.6f}, Val Loss: {val_loss:.6f}")
+            
+            if early_stop_counter >= EARLY_STOPPING_PATIENCE:
+                print("Early stopping triggered")
+                break
+        
+        print(f"\nTraining completed. Best Val Loss: {best_val_loss:.6f}")
     
-    recall = tp / (tp + fn) if (tp + fn) > 0 else 0
-    f1 = f1_score(subset['Actual'], subset['Predicted'], zero_division=0)
-    pairwise_results.append({'Pair': pair, 'Recall': recall, 'F1': f1, 'TP': tp, 'FP': fp})
+        # Plot Loss
+        plt.figure(figsize=(10, 5))
+        plt.plot(train_losses, label='Training Loss')
+        plt.title('EfficientTSAE Training Loss')
+        plt.xlabel('Epoch')
+        plt.ylabel('MSE Loss')
+        plt.legend()
+        plt.savefig("EfficientTSAE_Training_Loss.png") 
+        plt.close()
     
-    print(classification_report(subset['Actual'], subset['Predicted'], target_names=['Normal', 'Anomaly'], zero_division=0))
+    # ===============================
+    # 6. Inference & Thresholding
+    # ===============================
+    print("\n" + "="*60)
+    print("INFERENCE")
+    print("="*60)
     
-    for val, name in stress_map.items():
-        type_mask = (subset['label_cu_stress_type'] == val) | (subset['label_du_stress_type'] == val)
-        if type_mask.sum() > 0:
-            detected = subset.loc[type_mask, 'Predicted'].sum()
-            print(f"      > {name}: Recall={detected/type_mask.sum():.4f} ({detected}/{type_mask.sum()})")
+    model.load_state_dict(torch.load(best_model_path, map_location=DEVICE))
+    model.eval()
+    
+    # Move Test Data to GPU and RESHAPE
+    X_test_gpu = X_test_tensor.unsqueeze(1).to(DEVICE)
+    
+    with torch.no_grad():
+        # 1. Validation Scores (for Threshold)
+        val_recon = model(X_train_val_gpu)
+        # MSE per sample (mean over C, H, W)
+        train_val_mse = torch.mean((val_recon - X_train_val_gpu)**2, dim=(1, 2, 3)).cpu().numpy()
+        
+        # 2. Test Scores
+        test_recon = model(X_test_gpu)
+        test_mse = torch.mean((test_recon - X_test_gpu)**2, dim=(1, 2, 3)).cpu().numpy()
+    
+    print(f"Val MSE Mean: {train_val_mse.mean():.6f}")
+    print(f"Test MSE Mean: {test_mse.mean():.6f}")
+    
+    threshold = np.percentile(train_val_mse, THRESHOLD_PERC)
+    print(f"Threshold (Percentile {THRESHOLD_PERC}): {threshold:.6f}")
+    
+    y_pred = (test_mse > threshold).astype(int)
+    
+    # ===============================
+    # 7. Reporting
+    # ===============================
+    print("\n" + "="*60)
+    print("GLOBAL CLASSIFICATION REPORT")
+    print("="*60)
+    print(classification_report(y_test_seq, y_pred, target_names=['Normal', 'Anomaly']))
+    
+    cm = confusion_matrix(y_test_seq, y_pred)
+    plt.figure(figsize=(8, 6))
+    sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', 
+                xticklabels=['Normal', 'Anomaly'], yticklabels=['Normal', 'Anomaly'])
+    plt.title(f"Confusion Matrix")
+    plt.xlabel("Predicted")
+    plt.ylabel("Actual")
+    plt.savefig("EfficientTSAE_CM.png") 
+    plt.close()
+    
+    # ===============================
+    # 8. Pairwise Analysis
+    # ===============================
+    aligned_meta_list = []
+    for pair in test_pairs.unique():
+        mask = (test_pairs == pair)
+        p_meta = test_meta[mask]
+        if len(p_meta) > TIME_STEPS:
+            sliced_meta = p_meta.iloc[TIME_STEPS-1 : -1].copy()
+            aligned_meta_list.append(sliced_meta)
+    
+    df_analysis = pd.concat(aligned_meta_list).reset_index(drop=True)
+    
+    if len(df_analysis) != len(y_pred):
+        min_len = min(len(df_analysis), len(y_pred))
+        df_analysis = df_analysis.iloc[:min_len]
+        y_pred = y_pred[:min_len]
+        y_test_seq = y_test_seq[:min_len]
+        test_mse = test_mse[:min_len]
+    
+    df_analysis['Actual'] = y_test_seq
+    df_analysis['Predicted'] = y_pred
+    df_analysis['MSE'] = test_mse
+    
+    pairwise_results = []
+    stress_map = {1: 'CPU', 2: 'Memory', 3: 'Network'}
+    
+    for pair in df_analysis['pair_id'].unique():
+        subset = df_analysis[df_analysis['pair_id'] == pair]
+        print(f"\n>>> Pair: {pair} (Samples: {len(subset)})")
+        
+        cm_pair = confusion_matrix(subset['Actual'], subset['Predicted'], labels=[0,1])
+        tn, fp, fn, tp = cm_pair.ravel()
+        
+        recall = tp / (tp + fn) if (tp + fn) > 0 else 0
+        f1 = f1_score(subset['Actual'], subset['Predicted'], zero_division=0)
+        pairwise_results.append({'Pair': pair, 'Recall': recall, 'F1': f1, 'TP': tp, 'FP': fp})
+        
+        print(classification_report(subset['Actual'], subset['Predicted'], target_names=['Normal', 'Anomaly'], zero_division=0))
+        
+        for val, name in stress_map.items():
+            type_mask = (subset['label_cu_stress_type'] == val) | (subset['label_du_stress_type'] == val)
+            if type_mask.sum() > 0:
+                detected = subset.loc[type_mask, 'Predicted'].sum()
+                print(f"      > {name}: Recall={detected/type_mask.sum():.4f} ({detected}/{type_mask.sum()})")
+    
+    df_analysis.to_csv("EfficientTSAE_Detailed_Analysis.csv", index=False)
+    pd.DataFrame(pairwise_results).to_csv("EfficientTSAE_Pairwise_Results.csv", index=False)
+    
+    # ===============================
+    # COMPREHENSIVE PER-PAIR & PER-FAULT ANALYSIS
+    # ===============================
+    analysis_results = run_comprehensive_analysis(df_analysis, model_name="EfficientTSAE")
 
-df_analysis.to_csv("EfficientTSAE_Detailed_Analysis.csv", index=False)
-pd.DataFrame(pairwise_results).to_csv("EfficientTSAE_Pairwise_Results.csv", index=False)
-
-# ===============================
-# COMPREHENSIVE PER-PAIR & PER-FAULT ANALYSIS
-# ===============================
-analysis_results = run_comprehensive_analysis(df_analysis, model_name="EfficientTSAE")
-
-print("\nDone. Results saved to CSVs.")
+if __name__ == "__main__":
+    main()    
+    print("\nDone. Results saved to CSVs.")
