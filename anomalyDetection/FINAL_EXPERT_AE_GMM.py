@@ -207,11 +207,11 @@ def create_group_aware_sequences(data, labels, pair_ids, time_steps):
 # ===============================
 def main():
     # ===============================
-        # LOAD DATA
-        # ===============================
-        print("\nLoading datasets...")
-    
-        X_train_raw, y_train, train_meta, train_pairs = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
+    # LOAD DATA
+    # ===============================
+    print("\nLoading datasets...")
+
+    X_train_raw, y_train, train_meta, train_pairs = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
     X_test_raw,  y_test,  test_meta, test_pairs  = load_and_preprocess(RAW_TEST_FILE,  is_raw=True)
     
     scaler = StandardScaler()
@@ -620,3 +620,7 @@ def main():
     print("\n" + "="*60)
     print("GMM-ON-LATENT-SPACE PIPELINE COMPLETE")
     print("="*60)
+
+
+if __name__ == "__main__":
+    main()

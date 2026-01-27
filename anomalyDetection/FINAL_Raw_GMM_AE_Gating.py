@@ -135,30 +135,31 @@ def create_sequences(X, y, pair_ids):
 
     return np.array(Xs), np.array(ys), np.array(ps)
 
-# ===============================
-# LOAD DATA
-# ===============================
-# MAIN EXECUTION FUNCTION
-# ===============================
-    def main():
-        # ===============================
-        X_train_raw, y_train, train_meta, train_pairs = load_and_preprocess(RAW_TRAIN_FILE)
-        X_test_raw,  y_test,  test_meta,  test_pairs  = load_and_preprocess(RAW_TEST_FILE)
-    
-        scaler = StandardScaler()
-        X_train_raw = scaler.fit_transform(X_train_raw)
-        X_test_raw  = scaler.transform(X_test_raw)
-    
-        X_train_seq, y_train_seq, _ = create_sequences(
-            pd.DataFrame(X_train_raw), y_train, train_pairs
-        )
-        X_test_seq, y_test_seq, test_seq_pairs = create_sequences(
-            pd.DataFrame(X_test_raw), y_test, test_pairs
-        )
-    
-        # Normal-only for training
-        X_train_normal = X_train_seq[y_train_seq == 0]
-    
+
+def main():
+    # ===============================
+    # LOAD DATA
+    # ===============================
+    # MAIN EXECUTION FUNCTION
+    # ===============================
+    # ===============================
+    X_train_raw, y_train, train_meta, train_pairs = load_and_preprocess(RAW_TRAIN_FILE)
+    X_test_raw,  y_test,  test_meta,  test_pairs  = load_and_preprocess(RAW_TEST_FILE)
+
+    scaler = StandardScaler()
+    X_train_raw = scaler.fit_transform(X_train_raw)
+    X_test_raw  = scaler.transform(X_test_raw)
+
+    X_train_seq, y_train_seq, _ = create_sequences(
+        pd.DataFrame(X_train_raw), y_train, train_pairs
+    )
+    X_test_seq, y_test_seq, test_seq_pairs = create_sequences(
+        pd.DataFrame(X_test_raw), y_test, test_pairs
+    )
+
+    # Normal-only for training
+    X_train_normal = X_train_seq[y_train_seq == 0]
+
     # ===============================
     # RAW-SPACE GMM (FN PRESERVING)
     # ===============================
@@ -352,6 +353,6 @@ def create_sequences(X, y, pair_ids):
     )
     
     print("\nPIPELINE COMPLETE: RAW GMM + AE-INFORMED GATING")
-
+    
 if __name__ == "__main__":
     main()
