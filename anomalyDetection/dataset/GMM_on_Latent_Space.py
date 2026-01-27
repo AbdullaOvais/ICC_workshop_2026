@@ -11,7 +11,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import classification_report, confusion_matrix
 from dotenv import load_dotenv
 
-from expert_Context_AE import ExpertLSTMAutoEncoder
+from ..models.expert_Context_AE import ExpertLSTMAutoEncoder
 
 # ===============================
 # ENV & CONFIG
@@ -25,7 +25,7 @@ DEVICE = DEVICE_STR if torch.cuda.is_available() else "cpu"
 RAW_TRAIN_FILE = "./normal_3cu4_4du4.csv"
 RAW_TEST_FILE  = "./test_3cu4_4du4_actual.csv"
 
-CHECKPOINT_PATH = "checkpoints/Expert_Context_AE_best_model.pt"
+CHECKPOINT_PATH = "../checkpoints/Expert_Context_AE_best_model.pt"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [
