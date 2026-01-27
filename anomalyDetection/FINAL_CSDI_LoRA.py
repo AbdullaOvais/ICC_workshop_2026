@@ -109,7 +109,7 @@ def main():
         config['train']['itr_per_epoch'] = 5
     
     # Create checkpoint directory
-    checkpoint_dir = "anomalyDetection/checkpoints/CSDI"
+    checkpoint_dir = "checkpoints/CSDI"
     os.makedirs(checkpoint_dir, exist_ok=True)
     print(f"Created checkpoint directory: {checkpoint_dir}")
     
