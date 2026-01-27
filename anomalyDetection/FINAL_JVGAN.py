@@ -268,15 +268,16 @@ def create_group_aware_sequences(data, labels, pair_ids, time_steps):
                 
     return np.array(X_seq), np.array(y_lab), np.array(pair_seq)
 
-# ===============================
-# MAIN EXECUTION FUNCTION
+
+def main():
     # ===============================
-    def main():
-        # Load Data
-        print("\n" + "="*60)
-        print("LOADING AND TRANSFORMING RAW DATA TO PAIRWISE FORMAT")
-        print("="*60)
-        X_train_raw, y_train, train_meta, train_pairs = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
+    # MAIN EXECUTION FUNCTION
+    # ===============================
+    # Load Data
+    print("\n" + "="*60)
+    print("LOADING AND TRANSFORMING RAW DATA TO PAIRWISE FORMAT")
+    print("="*60)
+    X_train_raw, y_train, train_meta, train_pairs = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
     X_test_raw, y_test, test_meta, test_pairs = load_and_preprocess(RAW_TEST_FILE, is_raw=True)
     
     print(f"Training data shape: {X_train_raw.shape}")
@@ -730,7 +731,7 @@ def create_group_aware_sequences(data, labels, pair_ids, time_steps):
         axes[i].plot(pair_mse, label='MSE', color='blue', alpha=0.7, linewidth=1)
         axes[i].axhline(threshold, color='red', linestyle='--', label=f'Threshold: {threshold:.4f}', linewidth=2)
         axes[i].scatter(np.where(pair_true > 0)[0], pair_mse[pair_true > 0], 
-                       color='red', s=50, label='True Anomalies', zorder=5)
+                    color='red', s=50, label='True Anomalies', zorder=5)
         axes[i].set_ylabel('MSE (Reconstruction Error)')
         axes[i].set_title(f'Anomaly Detection Timeline - Pair: {pair}')
         axes[i].legend(loc='upper right')
