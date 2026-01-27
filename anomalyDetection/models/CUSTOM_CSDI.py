@@ -441,18 +441,16 @@ class CustomCSSDITrainer:
     """
     Trainer class for Custom CSDI with LoRA fine-tuning
     """
-    def __init__(self, config: Dict, device: torch.device, use_multi_gpu: bool = False):
+    def __init__(self, config: Dict, device: torch.device):
         """
         Initialize trainer
         
         Args:
             config: Training configuration
             device: Device to run training on
-            use_multi_gpu: Whether to use DataParallel for multi-GPU training
         """
         self.config = config
         self.device = device
-        self.use_multi_gpu = use_multi_gpu
         self.model = None
         self.early_stopping_patience = config.get('early_stopping_patience', 5)
         self.min_delta = config.get('min_delta', 1e-4)
@@ -488,12 +486,6 @@ class CustomCSSDITrainer:
             )
             self.model.load_state_dict(torch.load(model_path, map_location=self.device))
             self.model.to(self.device)
-            
-            # Wrap model with DataParallel if multiple GPUs are available and requested
-            if self.use_multi_gpu and torch.cuda.device_count() > 1:
-                print(f"Using DataParallel with {torch.cuda.device_count()} GPUs")
-                self.model = torch.nn.DataParallel(self.model)
-            
             return self.model
         
         print("Training base CSDI model...")
@@ -506,11 +498,6 @@ class CustomCSSDITrainer:
             lora_alpha=self.config.get('lora_alpha', 32)
         )
         self.model.to(self.device)
-        
-        # Wrap model with DataParallel if multiple GPUs are available and requested
-        if self.use_multi_gpu and torch.cuda.device_count() > 1:
-            print(f"Using DataParallel with {torch.cuda.device_count()} GPUs")
-            self.model = torch.nn.DataParallel(self.model)
         
         # Create data loader
         dataset.missing_ratio_range = missing_ratio_range
@@ -629,11 +616,6 @@ class CustomCSSDITrainer:
             self.model.load_state_dict(torch.load(base_model_path, map_location=self.device))
         
         self.model.to(self.device)
-        
-        # Wrap model with DataParallel if multiple GPUs are available and requested
-        if self.use_multi_gpu and torch.cuda.device_count() > 1:
-            print(f"Using DataParallel with {torch.cuda.device_count()} GPUs")
-            self.model = torch.nn.DataParallel(self.model)
         
         # Freeze base parameters, only train LoRA
         self.model.freeze_base_parameters()

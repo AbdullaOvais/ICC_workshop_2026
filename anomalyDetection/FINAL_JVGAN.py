@@ -28,24 +28,7 @@ THRESHOLD_PERC = int(os.getenv('JVGAN_Perc', 100))
 NUM_EPOCHS = int(os.getenv('JVGAN_NUM_EPOCHS', 10))  # Reduced for faster execution
 EARLY_STOPPING_PATIENCE = int(os.getenv('JVGAN_EARLY_STOPPING_PATIENCE', 20))
 DEVICE_STR = os.getenv('JVGAN_DEVICE', 'cuda')
-if torch.cuda.is_available():
-    gpu_count = torch.cuda.device_count()
-    if gpu_count > 1:
-        DEVICE = torch.device("cuda:0")  # Use first GPU as primary
-        print(f"✅ Multiple GPUs Detected: {gpu_count} GPUs")
-        print(f"   - Primary GPU: {torch.cuda.get_device_name(0)}")
-        for i in range(1, gpu_count):
-            print(f"   - GPU {i}: {torch.cuda.get_device_name(i)}")
-        USE_MULTI_GPU = True
-    else:
-        DEVICE = torch.device("cuda:0")
-        print(f"✅ Single GPU Detected: {torch.cuda.get_device_name(0)}")
-        USE_MULTI_GPU = False
-    torch.backends.cudnn.benchmark = True
-else:
-    DEVICE = torch.device("cpu")
-    print("⚠️ No GPU detected. Running on CPU.")
-    USE_MULTI_GPU = False
+DEVICE = DEVICE_STR if torch.cuda.is_available() else "cpu"
 
 print("Configuration loaded from .env:")
 print(f"  TIME_STEPS: {TIME_STEPS}")
@@ -353,12 +336,6 @@ def main():
     # Initialize model with channel dimension = 1 for 2D compatibility
     # Added height=64 and width=64
     model = JointVAE(in_channels=1, latent_dim=128, categorical_dim=20, height=64, width=64).to(DEVICE)
-    
-    # Wrap model with DataParallel for multi-GPU training
-    if USE_MULTI_GPU:
-        model = torch.nn.DataParallel(model)
-        print(f"Using DataParallel with {gpu_count} GPUs")
-    
     # Adjust fully connected layers based on flattened size
     dummy_input = torch.randn(2, 1, 64, 64).to(DEVICE)
     with torch.no_grad():

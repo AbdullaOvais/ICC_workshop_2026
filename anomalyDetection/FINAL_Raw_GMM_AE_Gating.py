@@ -24,24 +24,7 @@ load_dotenv()
 
 TIME_STEPS = int(os.getenv("Context_TIME_STEP", 10))
 DEVICE_STR = os.getenv("Context_DEVICE", "cuda")
-if torch.cuda.is_available():
-    gpu_count = torch.cuda.device_count()
-    if gpu_count > 1:
-        DEVICE = torch.device("cuda:0")  # Use first GPU as primary
-        print(f"✅ Multiple GPUs Detected: {gpu_count} GPUs")
-        print(f"   - Primary GPU: {torch.cuda.get_device_name(0)}")
-        for i in range(1, gpu_count):
-            print(f"   - GPU {i}: {torch.cuda.get_device_name(i)}")
-        USE_MULTI_GPU = True
-    else:
-        DEVICE = torch.device("cuda:0")
-        print(f"✅ Single GPU Detected: {torch.cuda.get_device_name(0)}")
-        USE_MULTI_GPU = False
-    torch.backends.cudnn.benchmark = True
-else:
-    DEVICE = torch.device("cpu")
-    print("⚠️ No GPU detected. Running on CPU.")
-    USE_MULTI_GPU = False
+DEVICE = DEVICE_STR if torch.cuda.is_available() else "cpu"
 
 RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
 RAW_TEST_FILE  = "dataset/test_3cu4_4du4_actual.csv"
@@ -269,11 +252,6 @@ def main():
     
     # Check if model exists
     model = ExpertLSTMAutoEncoder(TIME_STEPS, X_train_seq.shape[2]).to(DEVICE)
-    
-    # Wrap model with DataParallel for multi-GPU training
-    if USE_MULTI_GPU:
-        model = torch.nn.DataParallel(model)
-        print(f"Using DataParallel with {gpu_count} GPUs")
     
     if os.path.exists(CHECKPOINT_PATH):
         print(f"Loading existing AE model from {CHECKPOINT_PATH}")

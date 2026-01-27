@@ -24,23 +24,13 @@ from scripts.analysis_utils import run_comprehensive_analysis
 # 1. Hardware Configuration
 # ===============================
 if torch.cuda.is_available():
+    DEVICE = "cuda"
     gpu_count = torch.cuda.device_count()
-    if gpu_count > 1:
-        DEVICE = torch.device("cuda:0")  # Use first GPU as primary
-        print(f"✅ Multiple GPUs Detected: {gpu_count} GPUs")
-        print(f"   - Primary GPU: {torch.cuda.get_device_name(0)}")
-        for i in range(1, gpu_count):
-            print(f"   - GPU {i}: {torch.cuda.get_device_name(i)}")
-        USE_MULTI_GPU = True
-    else:
-        DEVICE = torch.device("cuda:0")
-        print(f"✅ Single GPU Detected: {torch.cuda.get_device_name(0)}")
-        USE_MULTI_GPU = False
+    print(f"✅ GPU Detected: {torch.cuda.get_device_name(0)}")
     torch.backends.cudnn.benchmark = True
 else:
-    DEVICE = torch.device("cpu")
+    DEVICE = "cpu"
     print("⚠️ No GPU detected. Running on CPU.")
-    USE_MULTI_GPU = False
 
 # ===============================
 # Load Environment Variables & Config
@@ -69,8 +59,7 @@ def set_seed(seed=42):
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed(seed)
-        if USE_MULTI_GPU:
-            torch.cuda.manual_seed_all(seed)
+        torch.cuda.manual_seed_all(seed)
     os.environ['PYTHONHASHSEED'] = str(seed)
 
 set_seed(42)
@@ -262,11 +251,6 @@ def main():
         latent_dim=64,
         use_variational=False # Set to True if you want VAE behavior
     ).to(DEVICE)
-    
-    # Wrap model with DataParallel for multi-GPU training
-    if USE_MULTI_GPU:
-        model = torch.nn.DataParallel(model)
-        print(f"Using DataParallel with {gpu_count} GPUs")
     
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     criterion = nn.MSELoss()

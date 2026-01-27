@@ -96,23 +96,11 @@ def main():
     
     # Set device
     if torch.cuda.is_available():
-        gpu_count = torch.cuda.device_count()
-        if gpu_count > 1:
-            device = torch.device("cuda:0")  # Use first GPU as primary for DataParallel
-            print(f"✅ Multiple GPUs Detected: {gpu_count} GPUs")
-            print(f"   - Primary GPU: {torch.cuda.get_device_name(0)}")
-            for i in range(1, gpu_count):
-                print(f"   - GPU {i}: {torch.cuda.get_device_name(i)}")
-            USE_MULTI_GPU = True
-        else:
-            device = torch.device(f'cuda:{args.gpu_id}')
-            print(f"✅ Single GPU Detected: {torch.cuda.get_device_name(args.gpu_id)}")
-            USE_MULTI_GPU = False
-        torch.backends.cudnn.benchmark = True
+        device = torch.device(f'cuda:{args.gpu_id}')
+        print(f"Using GPU: {device}")
     else:
         device = torch.device('cpu')
-        print("⚠️ No GPU detected. Running on CPU.")
-        USE_MULTI_GPU = False
+        print("CUDA not available, using CPU")
     
     # Load configuration
     print("Loading configuration...")
@@ -166,7 +154,7 @@ def main():
     print(f"Using missing ranges: {len(missing_ranges)} ranges")
     
     # Initialize trainer
-    trainer = CustomCSSDITrainer(config=config, device=device, use_multi_gpu=USE_MULTI_GPU)
+    trainer = CustomCSSDITrainer(config=config, device=device)
     
     # Print early stopping configuration
     print(f"\nEarly stopping patience: {config['early_stopping_patience']} epochs")
