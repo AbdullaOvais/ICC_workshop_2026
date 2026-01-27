@@ -17,3 +17,7 @@ anomalyDetection/my_testxy.csv
 anomalyDetection/CSDI
 anomalyDetection/LoRA
 anomalyDetection/__pycache__
+*.pth
+*.pt
+anomalyDetection/models/base_model
+anomalyDetection/models/lora_adapters

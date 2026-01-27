@@ -26,8 +26,8 @@ import argparse
 from typing import Dict, List, Tuple, Optional
 
 # Add paths for imports
-sys.path.append(os.path.join(os.path.dirname(__file__), 'CSDI'))
-sys.path.append(os.path.join(os.path.dirname(__file__), 'LoRA'))
+sys.path.append(os.path.join(os.path.dirname(__file__), '../CSDI'))
+sys.path.append(os.path.join(os.path.dirname(__file__), '../LoRA'))
 
 from CSDI.main_model import CSDI_base
 from CSDI.utils import train as csdi_train
