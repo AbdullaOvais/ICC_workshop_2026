@@ -13,6 +13,8 @@ from dotenv import load_dotenv
 import warnings
 warnings.filterwarnings('ignore')
 
+from anomalyDetection.scripts.analysis_utils import run_comprehensive_analysis
+
 # ===============================
 # Load Environment Variables
 # ===============================
@@ -620,6 +622,11 @@ pairwise_df = pd.DataFrame(pairwise_results)
 
 # Save detailed results
 df_analysis.to_csv("Context_AE_Detailed_Analysis.csv", index=False)
+
+# ===============================
+# COMPREHENSIVE PER-PAIR & PER-FAULT ANALYSIS
+# ===============================
+analysis_results = run_comprehensive_analysis(df_analysis, model_name="Context_AE")
 
 # ===============================
 # 7. Visualization

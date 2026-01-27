@@ -18,6 +18,8 @@ from models.efficient_TSAE import EfficientTSAE, DepthwiseSeparableConv, Channel
 
 warnings.filterwarnings('ignore')
 
+from anomalyDetection.scripts.analysis_utils import run_comprehensive_analysis
+
 # ===============================
 # 1. Hardware Configuration
 # ===============================
@@ -430,4 +432,10 @@ for pair in df_analysis['pair_id'].unique():
 
 df_analysis.to_csv("EfficientTSAE_Detailed_Analysis.csv", index=False)
 pd.DataFrame(pairwise_results).to_csv("EfficientTSAE_Pairwise_Results.csv", index=False)
+
+# ===============================
+# COMPREHENSIVE PER-PAIR & PER-FAULT ANALYSIS
+# ===============================
+analysis_results = run_comprehensive_analysis(df_analysis, model_name="EfficientTSAE")
+
 print("\nDone. Results saved to CSVs.")

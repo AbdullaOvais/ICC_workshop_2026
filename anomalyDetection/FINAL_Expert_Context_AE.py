@@ -14,6 +14,7 @@ import warnings
 warnings.filterwarnings('ignore')
 
 from models.expert_Context_AE import ExpertLSTMAutoEncoder
+from anomalyDetection.scripts.analysis_utils import run_comprehensive_analysis
 
 # ===============================
 # Load Environment Variables
@@ -592,6 +593,11 @@ for pair in df_analysis['pair_id'].unique():
 df_analysis.to_csv("Expert_Context_AE_Detailed_Analysis_1.csv", index=False)
 
 pairwise_df = pd.DataFrame(pairwise_results)
+
+# ===============================
+# COMPREHENSIVE PER-PAIR & PER-FAULT ANALYSIS
+# ===============================
+analysis_results = run_comprehensive_analysis(df_analysis, model_name="Expert_Context_AE")
 
 # ===============================
 # 7. Visualization

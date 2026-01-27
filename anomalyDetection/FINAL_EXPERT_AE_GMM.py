@@ -8,6 +8,7 @@ from sklearn.metrics import classification_report, confusion_matrix
 from dotenv import load_dotenv
 
 from models.expert_Context_AE import ExpertLSTMAutoEncoder
+from anomalyDetection.scripts.analysis_utils import run_comprehensive_analysis
 
 # ===============================
 # ENV & CONFIG
@@ -206,8 +207,8 @@ def create_group_aware_sequences(data, labels, pair_ids, time_steps):
 # ===============================
 print("\nLoading datasets...")
 
-X_train_raw, y_train, _, train_pairs = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
-X_test_raw,  y_test,  _, test_pairs  = load_and_preprocess(RAW_TEST_FILE,  is_raw=True)
+X_train_raw, y_train, train_meta, train_pairs = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
+X_test_raw,  y_test,  test_meta, test_pairs  = load_and_preprocess(RAW_TEST_FILE,  is_raw=True)
 
 scaler = StandardScaler()
 X_train_scaled = scaler.fit_transform(X_train_raw)
@@ -219,10 +220,10 @@ X_test_df  = pd.DataFrame(X_test_scaled,  columns=X_test_raw.columns)
 X_train_df["pair_id"] = train_pairs.values
 X_test_df["pair_id"]  = test_pairs.values
 
-X_train_seq, y_train_seq, _ = create_group_aware_sequences(
+X_train_seq, y_train_seq, train_seq_pairs = create_group_aware_sequences(
     X_train_df.drop(columns=["pair_id"]), y_train, train_pairs, TIME_STEPS
 )
-X_test_seq, y_test_seq, _ = create_group_aware_sequences(
+X_test_seq, y_test_seq, test_seq_pairs = create_group_aware_sequences(
     X_test_df.drop(columns=["pair_id"]), y_test, test_pairs, TIME_STEPS
 )
 
@@ -474,3 +475,52 @@ plt.close()
 print("Confusion matrix saved:")
 print(" - GMM_Confusion_Matrix.csv")
 print(" - GMM_Confusion_Matrix.png")
+
+# ===============================
+# ALIGN METADATA AND CREATE ANALYSIS DATAFRAME
+# ===============================
+print("\n" + "="*60)
+print("CREATING COMPREHENSIVE ANALYSIS DATAFRAME")
+print("="*60)
+
+# Align metadata to sequences
+aligned_meta_list = []
+unique_pairs = test_pairs.unique()
+
+for pair in unique_pairs:
+    mask = (test_pairs == pair)
+    p_meta = test_meta[mask]
+    
+    # Match the sequence creation logic
+    if len(p_meta) > TIME_STEPS:
+        sliced_meta = p_meta.iloc[TIME_STEPS-1 : -1].copy()
+        aligned_meta_list.append(sliced_meta)
+
+df_analysis = pd.concat(aligned_meta_list).reset_index(drop=True)
+
+# Ensure alignment
+if len(df_analysis) != len(y_pred_gmm):
+    print(f"WARNING: Alignment mismatch! Meta: {len(df_analysis)}, Preds: {len(y_pred_gmm)}")
+    min_len = min(len(df_analysis), len(y_pred_gmm))
+    df_analysis = df_analysis.iloc[:min_len]
+    y_pred_gmm = y_pred_gmm[:min_len]
+    y_test_seq = y_test_seq[:min_len]
+    test_ll = test_ll[:min_len]
+
+# Add results to analysis dataframe
+df_analysis['Actual'] = y_test_seq
+df_analysis['Predicted'] = y_pred_gmm
+df_analysis['LogLikelihood'] = test_ll
+
+# Save detailed analysis
+df_analysis.to_csv("GMM_Expert_AE_Detailed_Analysis.csv", index=False)
+print("✓ Saved: GMM_Expert_AE_Detailed_Analysis.csv")
+
+# ===============================
+# COMPREHENSIVE PER-PAIR & PER-FAULT ANALYSIS
+# ===============================
+analysis_results = run_comprehensive_analysis(df_analysis, model_name="GMM_Expert_AE")
+
+print("\n" + "="*60)
+print("GMM-ON-LATENT-SPACE PIPELINE COMPLETE")
+print("="*60)

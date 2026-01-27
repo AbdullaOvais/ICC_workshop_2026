@@ -13,6 +13,8 @@ import seaborn as sns
 from dotenv import load_dotenv
 import warnings
 warnings.filterwarnings('ignore')
+
+from anomalyDetection.scripts.analysis_utils import run_comprehensive_analysis
 import sys
 sys.path.insert(0, '.')
 from models.JVGAN import JointVAE
@@ -647,6 +649,11 @@ for pair in df_analysis['pair_id'].unique():
 df_analysis.to_csv("JVGAN_Detailed_Analysis.csv", index=False)
 pairwise_df = pd.DataFrame(pairwise_results)
 pairwise_df.to_csv("JVGAN_Pairwise_Results.csv", index=False)
+
+# ===============================
+# COMPREHENSIVE PER-PAIR & PER-FAULT ANALYSIS
+# ===============================
+analysis_results = run_comprehensive_analysis(df_analysis, model_name="JVGAN")
 
 # ===============================
 # 7. Visualization
