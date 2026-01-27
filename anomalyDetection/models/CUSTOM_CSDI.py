@@ -26,8 +26,8 @@ import argparse
 from typing import Dict, List, Tuple, Optional
 
 # Add paths for imports
-sys.path.append(os.path.join(os.path.dirname(__file__), '../CSDI'))
-sys.path.append(os.path.join(os.path.dirname(__file__), '../LoRA'))
+sys.path.append(os.path.join(os.path.dirname(__file__), 'CSDI'))
+sys.path.append(os.path.join(os.path.dirname(__file__), 'LoRA'))
 
 from CSDI.main_model import CSDI_base
 from CSDI.utils import train as csdi_train
@@ -441,25 +441,26 @@ class CustomCSSDITrainer:
     """
     Trainer class for Custom CSDI with LoRA fine-tuning
     """
-    def __init__(self, config: Dict, device: torch.device):
+    def __init__(self, config: Dict, device: torch.device, patience: int = 5):
         """
         Initialize trainer
         
         Args:
             config: Training configuration
             device: Device to run training on
+            patience: Patience for early stopping
         """
         self.config = config
         self.device = device
+        self.patience = patience
         self.model = None
-        self.early_stopping_patience = config.get('early_stopping_patience', 5)
-        self.min_delta = config.get('min_delta', 1e-4)
+        self.multi_gpu = torch.cuda.device_count() > 1 if torch.cuda.is_available() else False
+        print(f"Multi-GPU training: {self.multi_gpu}")
         
     def train_base_model(self, 
                         dataset: LoRACSDIDataset,
                         save_dir: str = "models/base_model",
-                        missing_ratio_range: Tuple[float, float] = (0.0, 1.0),
-                        force_retrain: bool = False):
+                        missing_ratio_range: Tuple[float, float] = (0.0, 1.0)):
         """
         Train the base CSDI model on the full range of missing ratios
         
@@ -467,37 +468,52 @@ class CustomCSSDITrainer:
             dataset: Training dataset
             save_dir: Directory to save the model
             missing_ratio_range: Range of missing ratios to train on
-            force_retrain: If True, retrain even if model exists
         """
-        os.makedirs(save_dir, exist_ok=True)
         model_path = os.path.join(save_dir, "base_model.pth")
-        best_model_path = os.path.join(save_dir, "base_model_best.pth")
+        best_model_path = os.path.join(save_dir, "best_base_model.pth")
         
         # Check if model already exists
-        if os.path.exists(model_path) and not force_retrain:
-            print(f"Base model already exists at {model_path}. Skipping training.")
-            print("Use force_retrain=True to retrain anyway.")
-            # Load existing model
+        if os.path.exists(model_path):
+            print(f"Loading existing base model from {model_path}")
             self.model = LoRACSDI(
                 config=self.config,
                 device=self.device,
                 lora_r=self.config.get('lora_r', 16),
                 lora_alpha=self.config.get('lora_alpha', 32)
             )
-            self.model.load_state_dict(torch.load(model_path, map_location=self.device))
+            state_dict = torch.load(model_path, map_location=self.device)
+            
+            # Handle both wrapped and unwrapped state dicts
+            # If the saved model was wrapped with DataParallel, the keys have 'module.' prefix
+            # Remove the prefix if it exists to match our unwrapped model
+            new_state_dict = {}
+            for k, v in state_dict.items():
+                if k.startswith('module.'):
+                    new_state_dict[k[7:]] = v  # Remove 'module.' prefix
+                else:
+                    new_state_dict[k] = v
+            
+            self.model.load_state_dict(new_state_dict)
             self.model.to(self.device)
-            return self.model
-        
-        print("Training base CSDI model...")
-        
-        # Create model
-        self.model = LoRACSDI(
-            config=self.config,
-            device=self.device,
-            lora_r=self.config.get('lora_r', 16),
-            lora_alpha=self.config.get('lora_alpha', 32)
-        )
-        self.model.to(self.device)
+            if self.multi_gpu:
+                self.model = nn.DataParallel(self.model)
+            print("Base model loaded successfully! Continuing training from epoch 0 with patience 5")
+        else:
+            print("Training base CSDI model...")
+            
+            # Create model
+            self.model = LoRACSDI(
+                config=self.config,
+                device=self.device,
+                lora_r=self.config.get('lora_r', 16),
+                lora_alpha=self.config.get('lora_alpha', 32)
+            )
+            self.model.to(self.device)
+            
+            # Wrap model with DataParallel if multiple GPUs are available and requested
+            if self.multi_gpu:
+                print(f"Using DataParallel with {torch.cuda.device_count()} GPUs")
+                self.model = torch.nn.DataParallel(self.model)
         
         # Create data loader
         dataset.missing_ratio_range = missing_ratio_range
@@ -516,9 +532,13 @@ class CustomCSSDITrainer:
             weight_decay=1e-6
         )
         
-        # Early stopping variables
+        # Adaptive learning rate scheduler
+        scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', factor=0.5, patience=5)
+        
+        os.makedirs(save_dir, exist_ok=True)
+        
         best_loss = float('inf')
-        epochs_no_improve = 0
+        patience_counter = 0
         
         for epoch in range(self.config['train']['epochs']):
             self.model.train()
@@ -544,30 +564,36 @@ class CustomCSSDITrainer:
             avg_loss = total_loss / max(len(train_loader), 1)  # Prevent division by zero
             print(f"Epoch {epoch+1}, Average Loss: {avg_loss:.6f}")
             
-            # Check for improvement
-            if avg_loss < best_loss - self.min_delta:
-                best_loss = avg_loss
-                epochs_no_improve = 0
-                # Save best model
-                torch.save(self.model.state_dict(), best_model_path)
-                print(f"✓ New best model saved (loss: {best_loss:.6f})")
-            else:
-                epochs_no_improve += 1
-                print(f"No improvement for {epochs_no_improve} epoch(s)")
+            # Step scheduler
+            scheduler.step(avg_loss)
             
-            # Early stopping check
-            if epochs_no_improve >= self.early_stopping_patience:
-                print(f"\nEarly stopping triggered after {epoch+1} epochs")
-                print(f"Best loss: {best_loss:.6f}")
-                # Load best model
-                self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))
+            # Get model state for saving
+            model_state = self.model.module.state_dict() if isinstance(self.model, nn.DataParallel) else self.model.state_dict()
+            
+            # Checkpointing every 5 epochs
+            if (epoch + 1) % 5 == 0:
+                checkpoint_path = os.path.join(save_dir, f"checkpoint_epoch_{epoch+1}.pth")
+                torch.save(model_state, checkpoint_path)
+                print(f"Checkpoint saved at epoch {epoch+1}")
+            
+            # Save best model
+            if avg_loss < best_loss:
+                best_loss = avg_loss
+                patience_counter = 0
+                torch.save(model_state, best_model_path)
+                print(f"New best model saved with loss: {best_loss:.6f}")
+            else:
+                patience_counter += 1
+            
+            # Early stopping
+            if patience_counter >= self.patience:
+                print(f"Early stopping at epoch {epoch+1}")
                 break
         
-        # Save final model
-        torch.save(self.model.state_dict(), model_path)
+        # Save final base model
+        model_state = self.model.module.state_dict() if isinstance(self.model, nn.DataParallel) else self.model.state_dict()
+        torch.save(model_state, model_path)
         print(f"Base model saved to {model_path}")
-        if os.path.exists(best_model_path):
-            print(f"Best model saved to {best_model_path}")
         
         return self.model
     
@@ -576,8 +602,7 @@ class CustomCSSDITrainer:
                       missing_ratio_range: Tuple[float, float],
                       save_dir: str = "models/lora_adapters",
                       base_model_path: str = None,
-                      epochs: int = 50,
-                      force_retrain: bool = False):
+                      epochs: int = 50):
         """
         Fine-tune LoRA adapters for a specific missing ratio range
         
@@ -587,38 +612,79 @@ class CustomCSSDITrainer:
             save_dir: Directory to save LoRA adapters
             base_model_path: Path to the base model
             epochs: Number of fine-tuning epochs
-            force_retrain: If True, retrain even if adapter exists
         """
-        os.makedirs(save_dir, exist_ok=True)
         ratio_name = f"{missing_ratio_range[0]:.1f}_{missing_ratio_range[1]:.1f}"
         lora_path = os.path.join(save_dir, f"lora_{ratio_name}.pth")
-        best_lora_path = os.path.join(save_dir, f"lora_{ratio_name}_best.pth")
+        best_lora_path = os.path.join(save_dir, f"best_lora_{ratio_name}.pth")
         
         # Check if LoRA adapter already exists
-        if os.path.exists(lora_path) and not force_retrain:
-            print(f"LoRA adapter for range {missing_ratio_range} already exists at {lora_path}")
-            print("Skipping training. Use force_retrain=True to retrain anyway.")
-            return lora_path
-        
-        print(f"Fine-tuning LoRA adapters for missing ratio range {missing_ratio_range}...")
-        
-        if self.model is None:
-            if base_model_path is None:
-                raise ValueError("Either provide a trained model or base_model_path")
+        if os.path.exists(lora_path):
+            print(f"LoRA adapter for {missing_ratio_range} already exists at {lora_path}. Loading and continuing training from epoch 0 with patience 5")
             
-            # Load base model
-            self.model = LoRACSDI(
-                config=self.config,
-                device=self.device,
-                lora_r=self.config.get('lora_r', 16),
-                lora_alpha=self.config.get('lora_alpha', 32)
-            )
-            self.model.load_state_dict(torch.load(base_model_path, map_location=self.device))
-        
-        self.model.to(self.device)
+            # Load existing LoRA adapter
+            if self.model is None:
+                if base_model_path is None:
+                    raise ValueError("Either provide a trained model or base_model_path")
+                
+                # Load base model first
+                self.model = LoRACSDI(
+                    config=self.config,
+                    device=self.device,
+                    lora_r=self.config.get('lora_r', 16),
+                    lora_alpha=self.config.get('lora_alpha', 32)
+                )
+                base_state = torch.load(base_model_path, map_location=self.device)
+                
+                # Handle both wrapped and unwrapped state dicts
+                new_base_state = {}
+                for k, v in base_state.items():
+                    if k.startswith('module.'):
+                        new_base_state[k[7:]] = v  # Remove 'module.' prefix
+                    else:
+                        new_base_state[k] = v
+                
+                self.model.load_state_dict(new_base_state)
+            
+            # Load LoRA weights
+            self.model.load_lora_weights(lora_path)
+            self.model.to(self.device)
+            if self.multi_gpu:
+                self.model = nn.DataParallel(self.model)
+        else:
+            print(f"Fine-tuning LoRA adapters for missing ratio range {missing_ratio_range}...")
+            
+            if self.model is None:
+                if base_model_path is None:
+                    raise ValueError("Either provide a trained model or base_model_path")
+                
+                # Load base model
+                self.model = LoRACSDI(
+                    config=self.config,
+                    device=self.device,
+                    lora_r=self.config.get('lora_r', 16),
+                    lora_alpha=self.config.get('lora_alpha', 32)
+                )
+                state_dict = torch.load(base_model_path, map_location=self.device)
+                
+                # Handle both wrapped and unwrapped state dicts
+                new_state_dict = {}
+                for k, v in state_dict.items():
+                    if k.startswith('module.'):
+                        new_state_dict[k[7:]] = v  # Remove 'module.' prefix
+                    else:
+                        new_state_dict[k] = v
+                
+                self.model.load_state_dict(new_state_dict)
+            
+            if self.multi_gpu:
+                self.model = nn.DataParallel(self.model)
+            self.model.to(self.device)
         
         # Freeze base parameters, only train LoRA
-        self.model.freeze_base_parameters()
+        if isinstance(self.model, nn.DataParallel):
+            self.model.module.freeze_base_parameters()
+        else:
+            self.model.freeze_base_parameters()
         
         # Set dataset missing ratio range
         dataset.missing_ratio_range = missing_ratio_range
@@ -630,15 +696,25 @@ class CustomCSSDITrainer:
         )
         
         # Optimizer only for LoRA parameters
-        lora_params = [p for n, p in self.model.named_parameters() if 'lora_' in n and p.requires_grad]
+        if isinstance(self.model, nn.DataParallel):
+            lora_params = [p for n, p in self.model.module.named_parameters() if 'lora_' in n and p.requires_grad]
+        else:
+            lora_params = [p for n, p in self.model.named_parameters() if 'lora_' in n and p.requires_grad]
         optimizer = optim.Adam(lora_params, lr=self.config['train']['lr'] * 0.1)  # Lower LR for fine-tuning
         
-        # Early stopping variables
+        # Adaptive learning rate scheduler
+        scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', factor=0.5, patience=5)
+        
+        os.makedirs(save_dir, exist_ok=True)
+        
         best_loss = float('inf')
-        epochs_no_improve = 0
+        patience_counter = 0
         
         for epoch in range(epochs):
-            self.model.train()
+            if isinstance(self.model, nn.DataParallel):
+                self.model.module.train()
+            else:
+                self.model.train()
             total_loss = 0
             
             with tqdm(train_loader, desc=f"LoRA Epoch {epoch+1}/{epochs}") as pbar:
@@ -661,30 +737,41 @@ class CustomCSSDITrainer:
             avg_loss = total_loss / len(train_loader)
             print(f"LoRA Epoch {epoch+1}, Average Loss: {avg_loss:.6f}")
             
-            # Check for improvement
-            if avg_loss < best_loss - self.min_delta:
-                best_loss = avg_loss
-                epochs_no_improve = 0
-                # Save best LoRA adapter
-                self.model.save_lora_weights(best_lora_path)
-                print(f"✓ New best LoRA adapter saved (loss: {best_loss:.6f})")
-            else:
-                epochs_no_improve += 1
-                print(f"No improvement for {epochs_no_improve} epoch(s)")
+            # Step scheduler
+            scheduler.step(avg_loss)
             
-            # Early stopping check
-            if epochs_no_improve >= self.early_stopping_patience:
-                print(f"\nEarly stopping triggered after {epoch+1} epochs")
-                print(f"Best loss: {best_loss:.6f}")
-                # Load best LoRA weights
-                self.model.load_lora_weights(best_lora_path)
+            # Get model state for saving
+            if isinstance(self.model, nn.DataParallel):
+                model_state = self.model.module.state_dict()
+            else:
+                model_state = self.model.state_dict()
+            
+            # Checkpointing every 5 epochs
+            if (epoch + 1) % 5 == 0:
+                checkpoint_path = os.path.join(save_dir, f"checkpoint_lora_{ratio_name}_epoch_{epoch+1}.pth")
+                torch.save(model_state, checkpoint_path)
+                print(f"LoRA checkpoint saved at epoch {epoch+1}")
+            
+            # Save best LoRA
+            if avg_loss < best_loss:
+                best_loss = avg_loss
+                patience_counter = 0
+                torch.save(model_state, best_lora_path)
+                print(f"New best LoRA saved with loss: {best_loss:.6f}")
+            else:
+                patience_counter += 1
+            
+            # Early stopping
+            if patience_counter >= self.patience:
+                print(f"Early stopping LoRA at epoch {epoch+1}")
                 break
         
         # Save final LoRA adapter
-        self.model.save_lora_weights(lora_path)
+        if isinstance(self.model, nn.DataParallel):
+            self.model.module.save_lora_weights(lora_path)
+        else:
+            self.model.save_lora_weights(lora_path)
         print(f"LoRA adapter saved to {lora_path}")
-        if os.path.exists(best_lora_path):
-            print(f"Best LoRA adapter saved to {best_lora_path}")
         
         return lora_path
     
@@ -693,8 +780,7 @@ class CustomCSSDITrainer:
                                    missing_ratio_ranges: List[Tuple[float, float]] = None,
                                    save_dir: str = "models",
                                    base_epochs: int = 200,
-                                   lora_epochs: int = 50,
-                                   force_retrain: bool = False):
+                                   lora_epochs: int = 50):
         """
         Train base model and multiple LoRA adapters for different missing ratio ranges
         
@@ -704,7 +790,6 @@ class CustomCSSDITrainer:
             save_dir: Directory to save models
             base_epochs: Epochs for base model training
             lora_epochs: Epochs for LoRA fine-tuning
-            force_retrain: If True, retrain even if models exist
         """
         if missing_ratio_ranges is None:
             # Default ranges: 0-10%, 10-20%, ..., 90-100%
@@ -717,8 +802,7 @@ class CustomCSSDITrainer:
         base_model = self.train_base_model(
             dataset=dataset,
             save_dir=base_model_dir,
-            missing_ratio_range=(0.0, 1.0),
-            force_retrain=force_retrain
+            missing_ratio_range=(0.0, 1.0)
         )
         
         base_model_path = os.path.join(base_model_dir, "base_model.pth")
@@ -734,8 +818,7 @@ class CustomCSSDITrainer:
                 missing_ratio_range=missing_range,
                 save_dir=lora_dir,
                 base_model_path=base_model_path,
-                epochs=lora_epochs,
-                force_retrain=force_retrain
+                epochs=lora_epochs
             )
         
         print("\n=== Training completed! ===")
@@ -748,7 +831,9 @@ class CustomCSSDITrainer:
 def load_config(config_path: str = None) -> Dict:
     """Load configuration from YAML file"""
     if config_path is None:
-        config_path = os.path.join(os.path.dirname(__file__), 'CSDI', 'config', 'base.yaml')
+        # Look for config in the CSDI directory relative to this file
+        csdi_config_path = os.path.join(os.path.dirname(__file__), '..', 'CSDI', 'config', 'base.yaml')
+        config_path = os.path.abspath(csdi_config_path)
     
     with open(config_path, 'r') as f:
         config = yaml.safe_load(f)
