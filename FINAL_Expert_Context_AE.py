@@ -51,8 +51,8 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths & Pairwise Topology
 # ===============================
-RAW_TRAIN_FILE = "anomalyDetection/dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE = "anomalyDetection/dataset/test_3cu4_4du4_actual.csv"
+RAW_TRAIN_FILE = "anomalyDetection/dataset/normal_3cu4_4du4_1.csv"
+RAW_TEST_FILE = "anomalyDetection/dataset/test_3cu4_4du4_actual_1.csv"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [
@@ -169,6 +169,25 @@ def transform_to_pairwise(raw_df):
 # ===============================
 # 2. Preprocessing & Sequence Creation (Pair-Aware)
 # ===============================
+
+# ===============================
+# Helper: Identify Useless Counters
+# ===============================
+def is_useless_counter(col_name):
+    """
+    Returns True ONLY for Uptime metrics.
+    We keep Frame Counters (_nof_ok) because diff() converts them to Rates.
+    """
+    col_lower = col_name.lower()
+    
+    # This matches: "node_time_seconds... - node_boot_time_seconds..."
+    # Diff() turns this into a constant 1.0, which is noise.
+    if "node_boot_time_seconds" in col_lower:
+        return True
+        
+    return False
+
+
 def load_and_preprocess(file_path, is_raw=True):
     """
     Load and preprocess data. If is_raw=True, transforms to pairwise format first.
@@ -193,8 +212,23 @@ def load_and_preprocess(file_path, is_raw=True):
         metadata = df[['pair_id', 'label_cu_stress_type', 'label_du_stress_type']].copy()
     pair_ids = df['pair_id']
     
-    # Drop non-numeric and identity columns
-    X = df.drop(columns=LABEL_COLS + ["Timestamp", "pair_id"], errors="ignore")
+    # --- UPDATE START: Filtering Logic ---
+    # 1. Standard Columns to Drop
+    cols_to_drop = LABEL_COLS + ["Timestamp", "pair_id"]
+    
+    # 2. Identify Useless Counters (Uptime)
+    feature_cols = [c for c in df.columns if c not in cols_to_drop]
+    useless_cols = [c for c in feature_cols if is_useless_counter(c)]
+    
+    if len(useless_cols) > 0:
+        print(f"  -> Dropping {len(useless_cols)} useless columns (Uptime):")
+        for c in useless_cols:
+            print(f"     [DROP] {c}")
+        cols_to_drop.extend(useless_cols)
+
+    # 3. Create Feature Matrix
+    X = df.drop(columns=cols_to_drop, errors="ignore")
+    # --- UPDATE END ---
     
     # Fill missing values and handle infinities
     X = X.select_dtypes(include=[np.number]).replace([np.inf, -np.inf], 0.0).fillna(0.0)
@@ -399,9 +433,9 @@ plt.ylabel('MSE Loss')
 plt.title('Expert LSTM Autoencoder Training Loss (Pairwise Division)')
 plt.legend()
 plt.grid(True, alpha=0.3)
-plt.savefig("Expert_Context_AE_Training_Loss.png", dpi=300, bbox_inches='tight')
+plt.savefig("Expert_Context_AE_Training_Loss_1.png", dpi=300, bbox_inches='tight')
 plt.close()
-print(f"\nTraining loss plot saved as 'Expert_Context_AE_Training_Loss.png'")
+print(f"\nTraining loss plot saved as 'Expert_Context_AE_Training_Loss_1.png'")
 
 # ===============================
 # 4. Validation & Threshold Optimization
@@ -459,9 +493,9 @@ sns.heatmap(
 plt.title(f"Confusion Matrix (Threshold: {threshold:.4f})")
 plt.ylabel("Actual")
 plt.xlabel("Predicted")
-plt.savefig("Expert_Context_AE_CM_Pairwise.png", dpi=300, bbox_inches='tight')
+plt.savefig("Expert_Context_AE_CM_Pairwise_1.png", dpi=300, bbox_inches='tight')
 plt.close()
-print("Confusion matrix plot saved as 'Expert_Context_AE_CM_Pairwise.png'")
+print("Confusion matrix plot saved as 'Expert_Context_AE_CM_Pairwise_1.png'")
 
 # ===============================
 # 6. Pairwise & Stress Type Performance Breakdown
@@ -555,7 +589,7 @@ for pair in df_analysis['pair_id'].unique():
             print(f"      > {name} Stress: No samples found")
 
 # Save detailed results
-df_analysis.to_csv("Expert_Context_AE_Detailed_Analysis.csv", index=False)
+df_analysis.to_csv("Expert_Context_AE_Detailed_Analysis_1.csv", index=False)
 
 pairwise_df = pd.DataFrame(pairwise_results)
 
@@ -589,9 +623,9 @@ axes[1].legend()
 axes[1].grid(True, alpha=0.3)
 
 plt.tight_layout()
-plt.savefig("Expert_Context_AE_MSE_Distributions.png", dpi=300, bbox_inches='tight')
+plt.savefig("Expert_Context_AE_MSE_Distributions_1.png", dpi=300, bbox_inches='tight')
 plt.close()
-print("MSE distribution plot saved as 'Expert_Context_AE_MSE_Distributions.png'")
+print("MSE distribution plot saved as 'Expert_Context_AE_MSE_Distributions_1.png'")
 
 # Pairwise Performance Comparison
 if len(pairwise_df) > 0:
@@ -613,9 +647,9 @@ if len(pairwise_df) > 0:
     axes[1].grid(True, alpha=0.3, axis='y')
     
     plt.tight_layout()
-    plt.savefig("Expert_Context_AE_Pairwise_Performance.png", dpi=300, bbox_inches='tight')
+    plt.savefig("Expert_Context_AE_Pairwise_Performance_1.png", dpi=300, bbox_inches='tight')
     plt.close()
-    print("Pairwise performance plot saved as 'Expert_Context_AE_Pairwise_Performance.png'")
+    print("Pairwise performance plot saved as 'Expert_Context_AE_Pairwise_Performance_1.png'")
 
 # MSE Timeline per Pair
 unique_pairs = np.unique(test_seq_pairs)
@@ -639,9 +673,9 @@ for i, pair in enumerate(unique_pairs):
 
 plt.xlabel('Time Index')
 plt.tight_layout()
-plt.savefig("Expert_Context_AE_MSE_Timeline.png", dpi=300, bbox_inches='tight')
+plt.savefig("Expert_Context_AE_MSE_Timeline.png_1", dpi=300, bbox_inches='tight')
 plt.close()
-print("MSE timeline plot saved as 'Expert_Context_AE_MSE_Timeline.png'")
+print("MSE timeline plot saved as 'Expert_Context_AE_MSE_Timeline.png_1'")
 
 # ===============================
 # 8. Final Summary Report
