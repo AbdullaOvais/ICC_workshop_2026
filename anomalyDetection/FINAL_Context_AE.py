@@ -9,12 +9,9 @@ from torch.utils.data import DataLoader, TensorDataset
 from sklearn.metrics import classification_report, confusion_matrix, recall_score, f1_score
 import matplotlib.pyplot as plt
 import seaborn as sns
-from openTSNE import TSNE
 from dotenv import load_dotenv
 import warnings
 warnings.filterwarnings('ignore')
-
-os.environ["OPENBLAS_NUM_THREADS"] = "64"
 
 # ===============================
 # Load Environment Variables
@@ -52,9 +49,8 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths & Pairwise Topology
 # ===============================
-RAW_TRAIN_FILE = "anomalyDetection/dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE = "anomalyDetection/dataset/test_3cu4_4du4_actual.csv"
-MODEL_CHECKPOINT = "checkpoints/best_model.pt"
+RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
+RAW_TEST_FILE = "dataset/test_3cu4_4du4_actual.csv"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [
@@ -316,23 +312,6 @@ X_train_train_tensor = torch.tensor(X_train_train, dtype=torch.float32).to(DEVIC
 X_train_val_tensor = torch.tensor(X_train_val, dtype=torch.float32).to(DEVICE)
 X_test_tensor = torch.tensor(X_test_seq, dtype=torch.float32).to(DEVICE)
 
-
-# --- MISSING FUNCTION ADDED HERE ---
-def create_sequences(data, labels, pair_ids, time_steps):
-    X_seq, y_lab = [], []
-    unique_pairs = pair_ids.unique()
-    for pair in unique_pairs:
-        mask = (pair_ids == pair)
-        pair_data = data[mask].values
-        pair_labels = labels[mask].values
-        
-        if len(pair_data) > time_steps:
-            for i in range(len(pair_data) - time_steps):
-                X_seq.append(pair_data[i : i + time_steps])
-                y_lab.append(pair_labels[i + time_steps - 1])
-                
-    return np.array(X_seq), np.array(y_lab)
-
 # ===============================
 # 2. LSTM Autoencoder with Attention
 # ===============================
@@ -381,121 +360,386 @@ class LSTMAutoEncoder(nn.Module):
         
         # Output
         return self.output_layer(x_decoded)
-    
-    def get_latent_features(self, x):
-        # 1. Pass through Encoder
-        encoder_outputs, _ = self.encoder(x)
-        
-        # 2. Pass through Attention
-        attn_output, _ = self.attention(
-            encoder_outputs, encoder_outputs, encoder_outputs
-        )
-        
-        # 3. Flatten or Mean Pool to get a single vector per window
-        # We take the mean across the time dimension (Time_Steps)
-        # Shape: (Batch_Size, Hidden_Size*2)
-        latent_vector = attn_output.mean(dim=1)
-        
-        return latent_vector
+
+print("\n" + "="*60)
+print("INITIALIZING LSTM AUTOENCODER")
+print("="*60)
+model = LSTMAutoEncoder(TIME_STEPS, X_train_raw.shape[1]).to(DEVICE)
+optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+criterion = nn.MSELoss()
+# Adaptive learning rate scheduler
+scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+    optimizer, mode='min', factor=0.5, patience=5
+)
+
+print(f"Model Architecture:")
+print(f"  Input Features: {X_train_raw.shape[1]}")
+print(f"  Sequence Length: {TIME_STEPS}")
+print(f"  Device: {DEVICE}")
+print(f"  Total Parameters: {sum(p.numel() for p in model.parameters())}")
+print(f"  Learning Rate Scheduler: ReduceLROnPlateau (factor=0.5, patience=5)")
+print(f"  Early Stopping Patience: {EARLY_STOPPING_PATIENCE} epochs")
 
 # ===============================
-# 4. Main Execution Flow
+# 3. Training
 # ===============================
-if __name__ == "__main__":
-    # A. Load Data
-   # Correct (Unpacks all 4 values)
-    # We ignore 'is_fault' and 'metadata' for training data using '_'
-    X_train_raw, _, _, _ = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
+print("\n" + "="*60)
+print(f"TRAINING: {X_train_train.shape[0]} normal sequences over {NUM_EPOCHS} epochs")
+print("="*60)
 
-    # For test data, we need 'y_test' (fault labels) and 'test_pairs' (pair_id)
-    # We ignore 'metadata' using '_'
-    X_test_raw, y_test, _, test_pairs = load_and_preprocess(RAW_TEST_FILE, is_raw=True)
-        # B. Scale
-    scaler = StandardScaler()
-    scaler.fit(X_train_raw)
-    X_test_scaled = pd.DataFrame(scaler.transform(X_test_raw), columns=X_test_raw.columns)
-    X_test_scaled['pair_id'] = test_pairs.values
+loader = DataLoader(
+    TensorDataset(X_train_train_tensor), batch_size=BATCH_SIZE, shuffle=True
+)
+model.train()
 
-    # C. Sequence Creation
-    print("Creating sequences...")
-    X_test_seq, y_test_seq = create_sequences(
-        X_test_scaled.drop(columns=['pair_id']), y_test, test_pairs, TIME_STEPS
-    )
-    X_test_tensor = torch.tensor(X_test_seq, dtype=torch.float32).to(DEVICE)
+train_losses = []
+best_val_loss = float('inf')
+early_stop_counter = 0
+checkpoint_dir = "checkpoints"
+os.makedirs(checkpoint_dir, exist_ok=True)
 
-    # D. Load Model
-    print(f"Loading Model from {MODEL_CHECKPOINT}...")
-    n_features = X_train_raw.shape[1]
-    model = LSTMAutoEncoder(TIME_STEPS, n_features).to(DEVICE)
+for epoch in range(NUM_EPOCHS):
+    epoch_loss = 0
+    for (batch,) in loader:
+        optimizer.zero_grad()
+        recon = model(batch)
+        loss = criterion(recon, batch)
+        loss.backward()
+        optimizer.step()
+        epoch_loss += loss.item()
     
-    # Safe loading for checkpoints
-    checkpoint = torch.load(MODEL_CHECKPOINT, map_location=DEVICE)
-    if 'model_state_dict' in checkpoint:
-        model.load_state_dict(checkpoint['model_state_dict'])
-    else:
-        model.load_state_dict(checkpoint) # Fallback for older saves
-        
+    avg_epoch_loss = epoch_loss / len(loader)
+    train_losses.append(avg_epoch_loss)
+    
+    # Validation loss for adaptive learning rate and early stopping
     model.eval()
-
-    # E. Extract Latent Features
-    print("Extracting Latent Features...")
-    latent_vectors = []
-    BATCH_SIZE = 64
     with torch.no_grad():
-        for i in range(0, len(X_test_tensor), BATCH_SIZE):
-            batch = X_test_tensor[i : i + BATCH_SIZE]
-            features = model.get_latent_features(batch)
-            latent_vectors.append(features.cpu().numpy())
-
-    latent_vectors = np.concatenate(latent_vectors, axis=0)
-    print(f"Latent Space Shape: {latent_vectors.shape}")
-
-    # # F. Run t-SNE
-    # for p in [10, 20, 30, 50]:
-    # tsne = TSNE(n_components=2, perplexity=p, random_state=42)
-    # emb = tsne.fit(latent_vectors)
-    # plot(emb)
+        val_recon = model(X_train_val_tensor)
+        val_loss = criterion(val_recon, X_train_val_tensor).item()
+    model.train()
     
+    # Learning rate scheduling
+    scheduler.step(val_loss)
     
+    # Early stopping check
+    if val_loss < best_val_loss:
+        best_val_loss = val_loss
+        early_stop_counter = 0
+        # Save best model
+        best_checkpoint_path = os.path.join(checkpoint_dir, "best_model.pt")
+        torch.save({
+            'epoch': epoch,
+            'model_state_dict': model.state_dict(),
+            'optimizer_state_dict': optimizer.state_dict(),
+            'val_loss': val_loss,
+            'train_loss': avg_epoch_loss
+        }, best_checkpoint_path)
+    else:
+        early_stop_counter += 1
+    
+    # Checkpoint every 30 epochs
+    if (epoch + 1) % 30 == 0:
+        checkpoint_path = os.path.join(checkpoint_dir, f"checkpoint_epoch_{epoch+1}.pt")
+        torch.save({
+            'epoch': epoch,
+            'model_state_dict': model.state_dict(),
+            'optimizer_state_dict': optimizer.state_dict(),
+            'val_loss': val_loss,
+            'train_loss': avg_epoch_loss
+        }, checkpoint_path)
+        print(f"Checkpoint saved: {checkpoint_path}")
+    
+    if (epoch + 1) % 50 == 0:
+        print(f"Epoch {epoch+1}/{NUM_EPOCHS}, Train Loss: {avg_epoch_loss:.6f}, Val Loss: {val_loss:.6f}, Early Stop: {early_stop_counter}/{EARLY_STOPPING_PATIENCE}")
+    
+    # Early stopping
+    if early_stop_counter >= EARLY_STOPPING_PATIENCE:
+        print(f"\nEarly stopping triggered at epoch {epoch+1}")
+        # Load best model
+        best_checkpoint_path = os.path.join(checkpoint_dir, "best_model.pt")
+        checkpoint = torch.load(best_checkpoint_path, map_location=DEVICE)
+        model.load_state_dict(checkpoint['model_state_dict'])
+        print(f"Best model loaded from epoch {checkpoint['epoch']+1}")
+        break
 
-    perplexities = [30, 50]
-    seeds = [0, 42, 123]
+print(f"\nTraining completed. Best validation loss: {best_val_loss:.6f}")
 
-    for p in perplexities:
-        for seed in seeds:
-            tsne = TSNE(
-                n_components=2,
-                perplexity=p,
-                learning_rate=200,
-                n_iter=1000,
-                initialization="pca",   # ✅ openTSNE uses this
-                random_state=seed
-            )
+# Plot training loss
+plt.figure(figsize=(10, 5))
+plt.plot(train_losses, label='Training Loss', linewidth=2)
+plt.xlabel('Epoch')
+plt.ylabel('MSE Loss')
+plt.title('LSTM Autoencoder Training Loss (Pairwise Division)')
+plt.legend()
+plt.grid(True, alpha=0.3)
+plt.savefig("Context_AE_Training_Loss.png", dpi=300, bbox_inches='tight')
+plt.close()
+print(f"\nTraining loss plot saved as 'Context_AE_Training_Loss.png'")
 
-            emb = tsne.fit(latent_vectors)
+# ===============================
+# 4. Validation & Threshold Optimization
+# ===============================
+print("\n" + "="*60)
+print("VALIDATION & THRESHOLD OPTIMIZATION")
+print("="*60)
 
-            plt.figure(figsize=(6, 5))
-            plt.scatter(
-                emb[y_test_seq == 0, 0],
-                emb[y_test_seq == 0, 1],
-                s=5, alpha=0.3, label="Normal"
-            )
-            plt.scatter(
-                emb[y_test_seq == 1, 0],
-                emb[y_test_seq == 1, 1],
-                s=10, alpha=0.6, label="Anomaly"
-            )
+model.eval()
+with torch.no_grad():
+    train_val_recon = model(X_train_val_tensor)
+    test_recon = model(X_test_tensor)
 
-            plt.title(
-                f"t-SNE of Context AE Latent Space "
-                f"(perplexity={p}, seed={seed})"
-            )
-            plt.xlabel("Latent Dim 1")
-            plt.ylabel("Latent Dim 2")
-            plt.legend()
+# Calculate MSE (anomaly score)
+train_val_mse = torch.mean(
+    (train_val_recon - X_train_val_tensor)**2, dim=(1, 2)
+).cpu().numpy()
+test_mse = torch.mean(
+    (test_recon - X_test_tensor)**2, dim=(1, 2)
+).cpu().numpy()
 
-            out_file = f"Latent_tSNE_Context_AE_p{p}_seed{seed}.png"
-            plt.savefig(out_file, dpi=300)
-            plt.close()
+print(f"Validation MSE - Mean: {train_val_mse.mean():.6f}, Std: {train_val_mse.std():.6f}")
+print(f"Test MSE - Mean: {test_mse.mean():.6f}, Std: {test_mse.std():.6f}")
 
-            print(f"✅ Saved {out_file}")
+# Set threshold at specified percentile of validation normal MSE
+threshold = np.percentile(train_val_mse, THRESHOLD_PERC)
+print(f"\nThreshold set at {THRESHOLD_PERC}th percentile: {threshold:.6f}")
+
+# Make predictions
+y_pred = (test_mse > threshold).astype(int)
+
+print(f"Predictions - Normal: {(y_pred == 0).sum()}, Anomalies: {(y_pred > 0).sum()}")
+print(f"Ground Truth - Normal: {(y_test_seq == 0).sum()}, Anomalies: {(y_test_seq > 0).sum()}")
+
+# ===============================
+# 5. Global Evaluation
+# ===============================
+print("\n" + "="*60)
+print("GLOBAL CLASSIFICATION REPORT")
+print("="*60)
+print(classification_report(y_test_seq, y_pred, target_names=['Normal', 'Anomaly']))
+
+# Confusion Matrix
+cm = confusion_matrix(y_test_seq, y_pred)
+print("\nConfusion Matrix:")
+print(cm)
+
+plt.figure(figsize=(8, 6))
+sns.heatmap(
+    cm, annot=True, fmt='d', cmap='Blues',
+    xticklabels=['Normal', 'Anomaly'],
+    yticklabels=['Normal', 'Anomaly'],
+    cbar_kws={'label': 'Count'}
+)
+plt.title(f"Confusion Matrix (Threshold: {threshold:.4f})")
+plt.ylabel("Actual")
+plt.xlabel("Predicted")
+plt.savefig("Context_AE_CM_Pairwise.png", dpi=300, bbox_inches='tight')
+plt.close()
+print("Confusion matrix plot saved as 'Context_AE_CM_Pairwise.png'")
+
+# ===============================
+# 6. Pairwise & Stress Type Performance Breakdown
+# ===============================
+print("\n" + "="*60)
+print("PAIRWISE & STRESS TYPE BREAKDOWN")
+print("="*60)
+
+# --- A. ALIGN METADATA TO SEQUENCES ---
+aligned_meta_list = []
+unique_pairs = test_pairs.unique()
+
+for pair in unique_pairs:
+    mask = (test_pairs == pair)
+    p_meta = test_meta[mask]
+    
+    if len(p_meta) > TIME_STEPS:
+        sliced_meta = p_meta.iloc[TIME_STEPS-1 : -1].copy()
+        aligned_meta_list.append(sliced_meta)
+
+df_analysis = pd.concat(aligned_meta_list).reset_index(drop=True)
+
+# Double check alignment
+if len(df_analysis) != len(y_pred):
+    min_len = min(len(df_analysis), len(y_pred))
+    df_analysis = df_analysis.iloc[:min_len]
+    y_pred = y_pred[:min_len]
+    y_test_seq = y_test_seq[:min_len]
+    test_mse = test_mse[:min_len]
+
+# Add results to the analysis dataframe
+df_analysis['Actual'] = y_test_seq
+df_analysis['Predicted'] = y_pred
+df_analysis['MSE'] = test_mse
+
+# --- B. GENERATE REPORT ---
+pairwise_results = []
+stress_map = {1: 'CPU', 2: 'Memory', 3: 'Network'}
+
+# >>> LOOP STARTS HERE <<<
+for pair in df_analysis['pair_id'].unique():
+    subset = df_analysis[df_analysis['pair_id'] == pair]
+    
+    print(f"\n>>> Pair: {pair}")
+    print(f"    Samples: {len(subset)}")
+    
+    # 1. Standard Metrics
+    print(classification_report(
+        subset['Actual'], subset['Predicted'], target_names=['Normal', 'Anomaly'], zero_division=0
+    ))
+    
+    tn, fp, fn, tp = confusion_matrix(subset['Actual'], subset['Predicted'], labels=[0,1]).ravel()
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0
+    f1 = f1_score(subset['Actual'], subset['Predicted'], zero_division=0)
+    
+    # --- FIXED: Added 'FN' and 'TN' ---
+    pairwise_results.append({
+        'Pair': pair, 
+        'Recall': recall, 
+        'F1': f1, 
+        'TP': tp, 
+        'FP': fp, 
+        'FN': fn,  # <--- This fixes the error
+        'TN': tn
+    })
+    # 2. Stress Type Analysis
+    print(f"    --- Breakdown by Stress Type for {pair} ---")
+    for val, name in stress_map.items():
+        type_mask = (subset['label_cu_stress_type'] == val) | (subset['label_du_stress_type'] == val)
+        total_stress_samples = type_mask.sum()
+        
+        if total_stress_samples > 0:
+            detected = subset.loc[type_mask, 'Predicted'].sum()
+            type_recall = detected / total_stress_samples
+            print(f"      > {name} Stress: Recall={type_recall:.4f} ({detected}/{total_stress_samples})")
+        else:
+            print(f"      > {name} Stress: No samples found")
+# >>> LOOP ENDS HERE <<<
+
+# --- FIX: CREATE DATAFRAME AFTER THE LOOP ---
+pairwise_df = pd.DataFrame(pairwise_results)
+# --------------------------------------------
+
+# Save detailed results
+df_analysis.to_csv("Context_AE_Detailed_Analysis.csv", index=False)
+
+# ===============================
+# 7. Visualization
+# ===============================
+print("\n" + "="*60)
+print("GENERATING VISUALIZATIONS")
+print("="*60)
+
+# MSE Distribution
+fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+
+# Validation MSE Distribution
+axes[0].hist(train_val_mse, bins=50, alpha=0.7, color='blue', edgecolor='black')
+axes[0].axvline(threshold, color='red', linestyle='--', linewidth=2, label=f'Threshold: {threshold:.4f}')
+axes[0].set_xlabel('MSE')
+axes[0].set_ylabel('Frequency')
+axes[0].set_title('Validation Set MSE Distribution (Normal Samples)')
+axes[0].legend()
+axes[0].grid(True, alpha=0.3)
+
+# Test MSE Distribution
+axes[1].hist(test_mse[y_test_seq == 0], bins=50, alpha=0.7, color='green', label='Normal', edgecolor='black')
+axes[1].hist(test_mse[y_test_seq > 0], bins=50, alpha=0.7, color='red', label='Anomaly', edgecolor='black')
+axes[1].axvline(threshold, color='black', linestyle='--', linewidth=2, label=f'Threshold: {threshold:.4f}')
+axes[1].set_xlabel('MSE')
+axes[1].set_ylabel('Frequency')
+axes[1].set_title('Test Set MSE Distribution')
+axes[1].legend()
+axes[1].grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.savefig("Context_AE_MSE_Distributions.png", dpi=300, bbox_inches='tight')
+plt.close()
+print("MSE distribution plot saved as 'Context_AE_MSE_Distributions.png'")
+
+# Pairwise Performance Comparison
+if len(pairwise_df) > 0:
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    
+    # Recall comparison
+    axes[0].bar(pairwise_df['Pair'], pairwise_df['Recall'], color='steelblue', edgecolor='black')
+    axes[0].axhline(0.5, color='red', linestyle='--', alpha=0.5)
+    axes[0].set_ylabel('Recall')
+    axes[0].set_title('Detection Recall by Pair')
+    axes[0].set_ylim(0, 1.1)
+    axes[0].grid(True, alpha=0.3, axis='y')
+    
+    # F1 Score comparison
+    axes[1].bar(pairwise_df['Pair'], pairwise_df['F1'], color='coral', edgecolor='black')
+    axes[1].set_ylabel('F1 Score')
+    axes[1].set_title('F1 Score by Pair')
+    axes[1].set_ylim(0, 1.1)
+    axes[1].grid(True, alpha=0.3, axis='y')
+    
+    plt.tight_layout()
+    plt.savefig("Context_AE_Pairwise_Performance.png", dpi=300, bbox_inches='tight')
+    plt.close()
+    print("Pairwise performance plot saved as 'Context_AE_Pairwise_Performance.png'")
+
+# MSE Timeline per Pair
+unique_pairs = np.unique(test_seq_pairs)
+fig, axes = plt.subplots(len(unique_pairs), 1, figsize=(15, 4*len(unique_pairs)))
+if len(unique_pairs) == 1:
+    axes = [axes]
+
+for i, pair in enumerate(unique_pairs):
+    mask = (test_seq_pairs == pair)
+    pair_mse = test_mse[mask]
+    pair_true = y_test_seq[mask]
+    
+    axes[i].plot(pair_mse, label='MSE', color='blue', alpha=0.7, linewidth=1)
+    axes[i].axhline(threshold, color='red', linestyle='--', label=f'Threshold: {threshold:.4f}', linewidth=2)
+    axes[i].scatter(np.where(pair_true > 0)[0], pair_mse[pair_true > 0], 
+                   color='red', s=50, label='True Anomalies', zorder=5)
+    axes[i].set_ylabel('MSE (Reconstruction Error)')
+    axes[i].set_title(f'Anomaly Detection Timeline - Pair: {pair}')
+    axes[i].legend(loc='upper right')
+    axes[i].grid(True, alpha=0.3)
+
+plt.xlabel('Time Index')
+plt.tight_layout()
+plt.savefig("Context_AE_MSE_Timeline.png", dpi=300, bbox_inches='tight')
+plt.close()
+print("MSE timeline plot saved as 'Context_AE_MSE_Timeline.png'")
+
+# ===============================
+# 8. Final Summary Report
+# ===============================
+print("\n" + "="*60)
+print("FINAL SUMMARY REPORT")
+print("="*60)
+print(f"\nModel Configuration:")
+print(f"  Time Steps: {TIME_STEPS}")
+print(f"  Batch Size: {BATCH_SIZE}")
+print(f"  Epochs: {NUM_EPOCHS}")
+print(f"  Threshold Percentile: {THRESHOLD_PERC}")
+print(f"  Device: {DEVICE}")
+
+print(f"\nGlobal Results:")
+tn, fp, fn, tp = confusion_matrix(y_test_seq, y_pred).ravel()
+print(f"  True Positives: {tp}")
+print(f"  False Positives: {fp}")
+print(f"  False Negatives: {fn}")
+print(f"  True Negatives: {tn}")
+print(f"  Recall (Sensitivity): {tp/(tp+fn):.4f}")
+print(f"  Specificity: {tn/(tn+fp):.4f}")
+print(f"  Precision: {tp/(tp+fp) if (tp+fp) > 0 else 0:.4f}")
+print(f"  F1 Score: {f1_score(y_test_seq, y_pred, zero_division=0):.4f}")
+
+print(f"\nPairwise Performance:")
+for idx, row in pairwise_df.iterrows():
+    print(f"  {row['Pair']}: Recall={row['Recall']:.4f}, F1={row['F1']:.4f}, TP={int(row['TP'])}, FP={int(row['FP'])}, FN={int(row['FN'])}")
+
+print("\n" + "="*60)
+print("TRAINING COMPLETE - PAIRWISE LSTM AUTOENCODER")
+print("="*60)
+print("\nGenerated Files:")
+print("  - Context_AE_Training_Loss.png")
+print("  - Context_AE_CM_Pairwise.png")
+print("  - Context_AE_MSE_Distributions.png")
+print("  - Context_AE_Pairwise_Performance.png")
+print("  - Context_AE_MSE_Timeline.png")
+print("  - Context_AE_Pairwise_Results.csv")

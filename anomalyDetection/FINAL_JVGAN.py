@@ -13,7 +13,8 @@ import seaborn as sns
 from dotenv import load_dotenv
 import warnings
 warnings.filterwarnings('ignore')
-
+import sys
+sys.path.insert(0, '.')
 from models.JVGAN import JointVAE
 
 # Load Environment Variables
@@ -51,8 +52,8 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths & Pairwise Topology
 # ===============================
-RAW_TRAIN_FILE = "anomalyDetection/dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE = "anomalyDetection/dataset/test_3cu4_4du4_actual.csv"
+RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
+RAW_TEST_FILE = "dataset/test_3cu4_4du4_actual.csv"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [
@@ -167,6 +168,27 @@ def transform_to_pairwise(raw_df):
 # ===============================
 # 2. Preprocessing & Sequence Creation (Pair-Aware)
 # ===============================
+# 2. Preprocessing & Sequence Creation (Pair-Aware)
+# ===============================
+
+# ===============================
+# Helper: Identify Useless Counters
+# ===============================
+def is_useless_counter(col_name):
+    """
+    Returns True ONLY for Uptime metrics.
+    We keep Frame Counters (_nof_ok) because diff() converts them to Rates.
+    """
+    col_lower = col_name.lower()
+    
+    # This matches: "node_time_seconds... - node_boot_time_seconds..."
+    # Diff() turns this into a constant 1.0, which is noise.
+    if "node_boot_time_seconds" in col_lower:
+        return True
+        
+    return False
+
+
 def load_and_preprocess(file_path, is_raw=True):
     """
     Load and preprocess data. If is_raw=True, transforms to pairwise format first.
@@ -181,22 +203,33 @@ def load_and_preprocess(file_path, is_raw=True):
         df = raw_df
     
     # Anomaly is true if either CU or DU stress is active
+    
     is_fault = ((df['label_cu_stress'] > 0) | (df['label_du_stress'] > 0)).astype(int)
     
-    # --- FIX START: Include LABEL_COLS in metadata ---
-    # We need Timestamp, pair_id, AND the stress labels for the final breakdown
-    meta_cols = ['Timestamp', 'pair_id'] + LABEL_COLS
-    
-    # Handle case where Timestamp might not exist or strict column checking
-    available_cols = [c for c in meta_cols if c in df.columns]
-    metadata = df[available_cols].copy()
-    # --- FIX END ---
-    
+    # Metadata for pairwise tracking (include stress types for analysis)
+    if 'Timestamp' in df.columns:
+        metadata = df[['Timestamp', 'pair_id', 'label_cu_stress_type', 'label_du_stress_type']].copy()
+    else:
+        metadata = df[['pair_id', 'label_cu_stress_type', 'label_du_stress_type']].copy()
     pair_ids = df['pair_id']
     
-    # Drop non-numeric and identity columns for Training Data X
-    # (We keep them in metadata, but drop them from X so the model doesn't see them)
-    X = df.drop(columns=LABEL_COLS + ["Timestamp", "pair_id"], errors="ignore")
+    # --- UPDATE START: Filtering Logic ---
+    # 1. Standard Columns to Drop
+    cols_to_drop = LABEL_COLS + ["Timestamp", "pair_id"]
+    
+    # 2. Identify Useless Counters (Uptime)
+    feature_cols = [c for c in df.columns if c not in cols_to_drop]
+    useless_cols = [c for c in feature_cols if is_useless_counter(c)]
+    
+    if len(useless_cols) > 0:
+        print(f"  -> Dropping {len(useless_cols)} useless columns (Uptime):")
+        for c in useless_cols:
+            print(f"     [DROP] {c}")
+        cols_to_drop.extend(useless_cols)
+
+    # 3. Create Feature Matrix
+    X = df.drop(columns=cols_to_drop, errors="ignore")
+    # --- UPDATE END ---
     
     # Fill missing values and handle infinities
     X = X.select_dtypes(include=[np.number]).replace([np.inf, -np.inf], 0.0).fillna(0.0)
@@ -205,6 +238,7 @@ def load_and_preprocess(file_path, is_raw=True):
     X = X.diff().fillna(0).clip(lower=0)
     
     return X, is_fault, metadata, pair_ids
+
 
 def create_group_aware_sequences(data, labels, pair_ids, time_steps):
     """

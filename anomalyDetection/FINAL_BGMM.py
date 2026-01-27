@@ -39,8 +39,8 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths & Pairwise Topology
 # ===============================
-RAW_TRAIN_FILE = "anomalyDetection/dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE = "anomalyDetection/dataset/test_3cu4_4du4_actual.csv"
+RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
+RAW_TEST_FILE = "dataset/test_3cu4_4du4_actual.csv"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [

@@ -9,9 +9,12 @@ from torch.utils.data import DataLoader, TensorDataset
 from sklearn.metrics import classification_report, confusion_matrix, recall_score, f1_score
 import matplotlib.pyplot as plt
 import seaborn as sns
+from openTSNE import TSNE
 from dotenv import load_dotenv
 import warnings
 warnings.filterwarnings('ignore')
+
+os.environ["OPENBLAS_NUM_THREADS"] = "64"
 
 # ===============================
 # Load Environment Variables
@@ -49,8 +52,9 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths & Pairwise Topology
 # ===============================
-RAW_TRAIN_FILE = "anomalyDetection/dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE = "anomalyDetection/dataset/test_3cu4_4du4_actual.csv"
+RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
+RAW_TEST_FILE = "dataset/test_3cu4_4du4_actual.csv"
+MODEL_CHECKPOINT = "../checkpoints/best_model.pt"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [
@@ -399,10 +403,14 @@ class LSTMAutoEncoder(nn.Module):
 # ===============================
 if __name__ == "__main__":
     # A. Load Data
-    X_train_raw, _, _ = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
-    X_test_raw, y_test, test_pairs = load_and_preprocess(RAW_TEST_FILE, is_raw=True)
+   # Correct (Unpacks all 4 values)
+    # We ignore 'is_fault' and 'metadata' for training data using '_'
+    X_train_raw, _, _, _ = load_and_preprocess(RAW_TRAIN_FILE, is_raw=True)
 
-    # B. Scale
+    # For test data, we need 'y_test' (fault labels) and 'test_pairs' (pair_id)
+    # We ignore 'metadata' using '_'
+    X_test_raw, y_test, _, test_pairs = load_and_preprocess(RAW_TEST_FILE, is_raw=True)
+        # B. Scale
     scaler = StandardScaler()
     scaler.fit(X_train_raw)
     X_test_scaled = pd.DataFrame(scaler.transform(X_test_raw), columns=X_test_raw.columns)
@@ -442,28 +450,52 @@ if __name__ == "__main__":
     latent_vectors = np.concatenate(latent_vectors, axis=0)
     print(f"Latent Space Shape: {latent_vectors.shape}")
 
-    # F. Run t-SNE
-    print("Calculating t-SNE on LATENT SPACE...")
-    tsne = TSNE(n_components=2, perplexity=30, learning_rate=200, init="pca", random_state=42, verbose=1)
-    embedding_2d = tsne.fit_transform(latent_vectors)
-
-    # G. Plotting
-    print("Generating Plot...")
-    plt.figure(figsize=(12, 8))
+    # # F. Run t-SNE
+    # for p in [10, 20, 30, 50]:
+    # tsne = TSNE(n_components=2, perplexity=p, random_state=42)
+    # emb = tsne.fit(latent_vectors)
+    # plot(emb)
     
-    # Plot Normal (Green)
-    plt.scatter(embedding_2d[y_test_seq==0, 0], embedding_2d[y_test_seq==0, 1], 
-                c='lime', alpha=0.3, s=5, label='Normal')
     
-    # Plot Anomaly (Red)
-    plt.scatter(embedding_2d[y_test_seq==1, 0], embedding_2d[y_test_seq==1, 1], 
-                c='red', alpha=0.6, s=10, label='Anomaly')
 
-    plt.title(f"t-SNE of Context AE Latent Space")
-    plt.xlabel("Latent Dim 1")
-    plt.ylabel("Latent Dim 2")
-    plt.legend()
-    plt.tight_layout()
-    output_file = "Latent_tSNE_Context_AE.png"
-    plt.savefig(output_file, dpi=300)
-    print(f"✅ Saved to {output_file}")
+    perplexities = [30, 50]
+    seeds = [0, 42, 123]
+
+    for p in perplexities:
+        for seed in seeds:
+            tsne = TSNE(
+                n_components=2,
+                perplexity=p,
+                learning_rate=200,
+                n_iter=1000,
+                initialization="pca",   # ✅ openTSNE uses this
+                random_state=seed
+            )
+
+            emb = tsne.fit(latent_vectors)
+
+            plt.figure(figsize=(6, 5))
+            plt.scatter(
+                emb[y_test_seq == 0, 0],
+                emb[y_test_seq == 0, 1],
+                s=5, alpha=0.3, label="Normal"
+            )
+            plt.scatter(
+                emb[y_test_seq == 1, 0],
+                emb[y_test_seq == 1, 1],
+                s=10, alpha=0.6, label="Anomaly"
+            )
+
+            plt.title(
+                f"t-SNE of Context AE Latent Space "
+                f"(perplexity={p}, seed={seed})"
+            )
+            plt.xlabel("Latent Dim 1")
+            plt.ylabel("Latent Dim 2")
+            plt.legend()
+
+            out_file = f"Latent_tSNE_Context_AE_p{p}_seed{seed}.png"
+            plt.savefig(out_file, dpi=300)
+            plt.close()
+
+            print(f"✅ Saved {out_file}")

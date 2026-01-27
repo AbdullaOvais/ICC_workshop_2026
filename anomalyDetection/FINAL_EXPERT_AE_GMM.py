@@ -7,7 +7,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import classification_report, confusion_matrix
 from dotenv import load_dotenv
 
-from expert_Context_AE import ExpertLSTMAutoEncoder
+from models.expert_Context_AE import ExpertLSTMAutoEncoder
 
 # ===============================
 # ENV & CONFIG
@@ -18,8 +18,8 @@ TIME_STEPS = int(os.getenv('Context_TIME_STEP', 10))
 DEVICE_STR = os.getenv('Context_DEVICE', 'cuda')
 DEVICE = DEVICE_STR if torch.cuda.is_available() else "cpu"
 
-RAW_TRAIN_FILE = "anomalyDetection/dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE  = "anomalyDetection/dataset/test_3cu4_4du4_actual.csv"
+RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
+RAW_TEST_FILE  = "dataset/test_3cu4_4du4_actual.csv"
 
 CHECKPOINT_PATH = "checkpoints/Expert_Context_AE_best_model.pt"
 

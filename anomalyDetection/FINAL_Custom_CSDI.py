@@ -21,7 +21,7 @@ from datetime import datetime
 # Add the current directory to the path for imports
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from CUSTOM_CSDI import LoRACSDIDataset, CustomCSSDITrainer, load_config
+from models.CUSTOM_CSDI import LoRACSDIDataset, CustomCSSDITrainer, load_config
 
 
 def load_custom_config(config_path: str = "custom_csdi_config.yaml") -> dict:
@@ -80,6 +80,12 @@ def main():
                        help='Disable pairwise topology transformation (use original data format)')
     parser.add_argument('--pair_aware_eval', action='store_true',
                        help='Enable pair-aware evaluation and anomaly detection')
+    parser.add_argument('--force_retrain', action='store_true',
+                       help='Force retraining even if models already exist')
+    parser.add_argument('--early_stopping_patience', type=int, default=5,
+                       help='Number of epochs to wait for improvement before early stopping (default: 5)')
+    parser.add_argument('--min_delta', type=float, default=1e-4,
+                       help='Minimum change in loss to qualify as an improvement (default: 1e-4)')
     
     args = parser.parse_args()
     
@@ -99,6 +105,10 @@ def main():
     # Load configuration
     print("Loading configuration...")
     config = load_custom_config(args.config_path)
+    
+    # Add early stopping configuration
+    config['early_stopping_patience'] = args.early_stopping_patience
+    config['min_delta'] = args.min_delta
     
     # Adjust for quick training if requested
     if args.quick_train:
@@ -146,6 +156,14 @@ def main():
     # Initialize trainer
     trainer = CustomCSSDITrainer(config=config, device=device)
     
+    # Print early stopping configuration
+    print(f"\nEarly stopping patience: {config['early_stopping_patience']} epochs")
+    print(f"Minimum delta for improvement: {config['min_delta']}")
+    if args.force_retrain:
+        print("Force retrain mode: Will retrain even if models exist")
+    else:
+        print("Skip existing models: Will skip training if models already exist")
+    
     # Create timestamp for this training run
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     
@@ -165,7 +183,8 @@ def main():
             base_model = trainer.train_base_model(
                 dataset=dataset,
                 save_dir=base_model_dir,
-                missing_ratio_range=(0.0, 1.0)
+                missing_ratio_range=(0.0, 1.0),
+                force_retrain=args.force_retrain
             )
             
             base_model_path = os.path.join(base_model_dir, "CSDI_base_model.pth")
@@ -183,7 +202,8 @@ def main():
                 missing_ratio_ranges=missing_ranges,
                 save_dir=config['paths']['base_model_dir'],
                 base_epochs=config['train']['epochs'],
-                lora_epochs=config['lora']['epochs']
+                lora_epochs=config['lora']['epochs'],
+                force_retrain=args.force_retrain
             )
             
             print("\n" + "="*50)

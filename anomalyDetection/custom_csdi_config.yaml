@@ -1,0 +1,80 @@
+# Custom CSDI Configuration with LoRA
+# ====================================
+
+train:
+  epochs: 200              # Base model training epochs
+  batch_size: 16          # Batch size for training
+  lr: 1.0e-3              # Learning rate for base model
+  itr_per_epoch: 1000     # Iterations per epoch (set to reasonable number)
+
+# LoRA specific parameters
+lora:
+  r: 16                   # LoRA rank (lower = fewer parameters)
+  alpha: 32               # LoRA alpha (scaling factor)
+  epochs: 50              # Fine-tuning epochs for LoRA adapters
+  lr_scale: 0.1           # Learning rate scale for LoRA (relative to base LR)
+
+# Diffusion model parameters
+diffusion:
+  layers: 4               # Number of transformer layers
+  channels: 64            # Hidden channel dimensions
+  nheads: 8               # Number of attention heads
+  diffusion_embedding_dim: 128  # Diffusion time embedding dimension
+  beta_start: 0.0001      # Starting beta value for noise schedule
+  beta_end: 0.5           # Ending beta value for noise schedule
+  num_steps: 50           # Number of diffusion steps
+  schedule: "quad"        # Noise schedule type
+  is_linear: False        # Whether to use linear schedule
+
+# Base CSDI model parameters
+model:
+  is_unconditional: 0     # Whether the model is unconditional
+  timeemb: 128           # Time embedding dimension
+  featureemb: 16         # Feature embedding dimension
+  target_strategy: "random"  # Target selection strategy
+
+# Data parameters
+data:
+  seq_length: 100         # Sequence length for training
+  normalize: True         # Whether to normalize data
+  train_split: 0.8        # Training data split ratio
+  val_split: 0.1          # Validation data split ratio
+  test_split: 0.1         # Test data split ratio
+  use_pairwise: True      # Enable pairwise topology transformation
+  
+# Pairwise topology configuration
+pairwise:
+  pairs:
+    - {cu: 'srscu0', du: 'srsdu0', pci: 'PCI-1'}
+    - {cu: 'srscu0', du: 'srsdu1', pci: 'PCI-2'}
+    - {cu: 'srscu1', du: 'srsdu2', pci: 'PCI-3'}
+  all_dus: ['srsdu0', 'srsdu1', 'srsdu2']
+  all_pcis: ['PCI-1', 'PCI-2', 'PCI-3']
+  apply_diff: True        # Apply differential transformation
+
+# Missing value ranges for LoRA adapters
+# Each adapter will be trained on a specific range
+missing_ranges:
+  - [0.0, 0.1]   # 0-10% missing
+  - [0.1, 0.2]   # 10-20% missing
+  - [0.2, 0.3]   # 20-30% missing
+  - [0.3, 0.4]   # 30-40% missing
+  - [0.4, 0.5]   # 40-50% missing
+  - [0.5, 0.6]   # 50-60% missing
+  - [0.6, 0.7]   # 60-70% missing
+  - [0.7, 0.8]   # 70-80% missing
+  - [0.8, 0.9]   # 80-90% missing
+  - [0.9, 1.0]   # 90-100% missing
+
+# Anomaly detection parameters
+anomaly_detection:
+  threshold: 3.0          # Standard deviation threshold for anomalies
+  window_size: 100        # Window size for processing
+  reconstruction_missing_ratio: 0.3  # Missing ratio for reconstruction-based detection
+
+# Model saving and loading
+paths:
+  base_model_dir: "models/base_model"
+  # lora_adapters_dir: "models/lora_adapters"
+  results_dir: "results"
+  logs_dir: "logs"

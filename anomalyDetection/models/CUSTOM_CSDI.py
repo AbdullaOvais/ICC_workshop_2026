@@ -452,11 +452,14 @@ class CustomCSSDITrainer:
         self.config = config
         self.device = device
         self.model = None
+        self.early_stopping_patience = config.get('early_stopping_patience', 5)
+        self.min_delta = config.get('min_delta', 1e-4)
         
     def train_base_model(self, 
                         dataset: LoRACSDIDataset,
                         save_dir: str = "models/base_model",
-                        missing_ratio_range: Tuple[float, float] = (0.0, 1.0)):
+                        missing_ratio_range: Tuple[float, float] = (0.0, 1.0),
+                        force_retrain: bool = False):
         """
         Train the base CSDI model on the full range of missing ratios
         
@@ -464,7 +467,27 @@ class CustomCSSDITrainer:
             dataset: Training dataset
             save_dir: Directory to save the model
             missing_ratio_range: Range of missing ratios to train on
+            force_retrain: If True, retrain even if model exists
         """
+        os.makedirs(save_dir, exist_ok=True)
+        model_path = os.path.join(save_dir, "base_model.pth")
+        best_model_path = os.path.join(save_dir, "base_model_best.pth")
+        
+        # Check if model already exists
+        if os.path.exists(model_path) and not force_retrain:
+            print(f"Base model already exists at {model_path}. Skipping training.")
+            print("Use force_retrain=True to retrain anyway.")
+            # Load existing model
+            self.model = LoRACSDI(
+                config=self.config,
+                device=self.device,
+                lora_r=self.config.get('lora_r', 16),
+                lora_alpha=self.config.get('lora_alpha', 32)
+            )
+            self.model.load_state_dict(torch.load(model_path, map_location=self.device))
+            self.model.to(self.device)
+            return self.model
+        
         print("Training base CSDI model...")
         
         # Create model
@@ -493,7 +516,9 @@ class CustomCSSDITrainer:
             weight_decay=1e-6
         )
         
-        os.makedirs(save_dir, exist_ok=True)
+        # Early stopping variables
+        best_loss = float('inf')
+        epochs_no_improve = 0
         
         for epoch in range(self.config['train']['epochs']):
             self.model.train()
@@ -518,11 +543,31 @@ class CustomCSSDITrainer:
             
             avg_loss = total_loss / max(len(train_loader), 1)  # Prevent division by zero
             print(f"Epoch {epoch+1}, Average Loss: {avg_loss:.6f}")
+            
+            # Check for improvement
+            if avg_loss < best_loss - self.min_delta:
+                best_loss = avg_loss
+                epochs_no_improve = 0
+                # Save best model
+                torch.save(self.model.state_dict(), best_model_path)
+                print(f"✓ New best model saved (loss: {best_loss:.6f})")
+            else:
+                epochs_no_improve += 1
+                print(f"No improvement for {epochs_no_improve} epoch(s)")
+            
+            # Early stopping check
+            if epochs_no_improve >= self.early_stopping_patience:
+                print(f"\nEarly stopping triggered after {epoch+1} epochs")
+                print(f"Best loss: {best_loss:.6f}")
+                # Load best model
+                self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))
+                break
         
-        # Save base model
-        model_path = os.path.join(save_dir, "base_model.pth")
+        # Save final model
         torch.save(self.model.state_dict(), model_path)
         print(f"Base model saved to {model_path}")
+        if os.path.exists(best_model_path):
+            print(f"Best model saved to {best_model_path}")
         
         return self.model
     
@@ -531,7 +576,8 @@ class CustomCSSDITrainer:
                       missing_ratio_range: Tuple[float, float],
                       save_dir: str = "models/lora_adapters",
                       base_model_path: str = None,
-                      epochs: int = 50):
+                      epochs: int = 50,
+                      force_retrain: bool = False):
         """
         Fine-tune LoRA adapters for a specific missing ratio range
         
@@ -541,7 +587,19 @@ class CustomCSSDITrainer:
             save_dir: Directory to save LoRA adapters
             base_model_path: Path to the base model
             epochs: Number of fine-tuning epochs
+            force_retrain: If True, retrain even if adapter exists
         """
+        os.makedirs(save_dir, exist_ok=True)
+        ratio_name = f"{missing_ratio_range[0]:.1f}_{missing_ratio_range[1]:.1f}"
+        lora_path = os.path.join(save_dir, f"lora_{ratio_name}.pth")
+        best_lora_path = os.path.join(save_dir, f"lora_{ratio_name}_best.pth")
+        
+        # Check if LoRA adapter already exists
+        if os.path.exists(lora_path) and not force_retrain:
+            print(f"LoRA adapter for range {missing_ratio_range} already exists at {lora_path}")
+            print("Skipping training. Use force_retrain=True to retrain anyway.")
+            return lora_path
+        
         print(f"Fine-tuning LoRA adapters for missing ratio range {missing_ratio_range}...")
         
         if self.model is None:
@@ -575,7 +633,9 @@ class CustomCSSDITrainer:
         lora_params = [p for n, p in self.model.named_parameters() if 'lora_' in n and p.requires_grad]
         optimizer = optim.Adam(lora_params, lr=self.config['train']['lr'] * 0.1)  # Lower LR for fine-tuning
         
-        os.makedirs(save_dir, exist_ok=True)
+        # Early stopping variables
+        best_loss = float('inf')
+        epochs_no_improve = 0
         
         for epoch in range(epochs):
             self.model.train()
@@ -600,12 +660,31 @@ class CustomCSSDITrainer:
             
             avg_loss = total_loss / len(train_loader)
             print(f"LoRA Epoch {epoch+1}, Average Loss: {avg_loss:.6f}")
+            
+            # Check for improvement
+            if avg_loss < best_loss - self.min_delta:
+                best_loss = avg_loss
+                epochs_no_improve = 0
+                # Save best LoRA adapter
+                self.model.save_lora_weights(best_lora_path)
+                print(f"✓ New best LoRA adapter saved (loss: {best_loss:.6f})")
+            else:
+                epochs_no_improve += 1
+                print(f"No improvement for {epochs_no_improve} epoch(s)")
+            
+            # Early stopping check
+            if epochs_no_improve >= self.early_stopping_patience:
+                print(f"\nEarly stopping triggered after {epoch+1} epochs")
+                print(f"Best loss: {best_loss:.6f}")
+                # Load best LoRA weights
+                self.model.load_lora_weights(best_lora_path)
+                break
         
-        # Save LoRA adapter
-        ratio_name = f"{missing_ratio_range[0]:.1f}_{missing_ratio_range[1]:.1f}"
-        lora_path = os.path.join(save_dir, f"lora_{ratio_name}.pth")
+        # Save final LoRA adapter
         self.model.save_lora_weights(lora_path)
         print(f"LoRA adapter saved to {lora_path}")
+        if os.path.exists(best_lora_path):
+            print(f"Best LoRA adapter saved to {best_lora_path}")
         
         return lora_path
     
@@ -614,7 +693,8 @@ class CustomCSSDITrainer:
                                    missing_ratio_ranges: List[Tuple[float, float]] = None,
                                    save_dir: str = "models",
                                    base_epochs: int = 200,
-                                   lora_epochs: int = 50):
+                                   lora_epochs: int = 50,
+                                   force_retrain: bool = False):
         """
         Train base model and multiple LoRA adapters for different missing ratio ranges
         
@@ -624,6 +704,7 @@ class CustomCSSDITrainer:
             save_dir: Directory to save models
             base_epochs: Epochs for base model training
             lora_epochs: Epochs for LoRA fine-tuning
+            force_retrain: If True, retrain even if models exist
         """
         if missing_ratio_ranges is None:
             # Default ranges: 0-10%, 10-20%, ..., 90-100%
@@ -636,7 +717,8 @@ class CustomCSSDITrainer:
         base_model = self.train_base_model(
             dataset=dataset,
             save_dir=base_model_dir,
-            missing_ratio_range=(0.0, 1.0)
+            missing_ratio_range=(0.0, 1.0),
+            force_retrain=force_retrain
         )
         
         base_model_path = os.path.join(base_model_dir, "base_model.pth")
@@ -652,7 +734,8 @@ class CustomCSSDITrainer:
                 missing_ratio_range=missing_range,
                 save_dir=lora_dir,
                 base_model_path=base_model_path,
-                epochs=lora_epochs
+                epochs=lora_epochs,
+                force_retrain=force_retrain
             )
         
         print("\n=== Training completed! ===")

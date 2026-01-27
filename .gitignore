@@ -16,3 +16,4 @@ anomalyDetection/my_testxy.csv
 *.png
 anomalyDetection/CSDI
 anomalyDetection/LoRA
+anomalyDetection/__pycache__
