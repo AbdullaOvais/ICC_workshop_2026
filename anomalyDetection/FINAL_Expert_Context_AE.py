@@ -26,7 +26,24 @@ THRESHOLD_PERC = int(os.getenv('Context_Perc', 100))
 NUM_EPOCHS = int(os.getenv('Context_NUM_EPOCHS', 500))
 EARLY_STOPPING_PATIENCE = int(os.getenv('Context_EARLY_STOPPING_PATIENCE', 20))
 DEVICE_STR = os.getenv('Context_DEVICE', 'cuda')
-DEVICE = DEVICE_STR if torch.cuda.is_available() else "cpu"
+if torch.cuda.is_available():
+    gpu_count = torch.cuda.device_count()
+    if gpu_count > 1:
+        DEVICE = torch.device("cuda:0")  # Use first GPU as primary
+        print(f"✅ Multiple GPUs Detected: {gpu_count} GPUs")
+        print(f"   - Primary GPU: {torch.cuda.get_device_name(0)}")
+        for i in range(1, gpu_count):
+            print(f"   - GPU {i}: {torch.cuda.get_device_name(i)}")
+        USE_MULTI_GPU = True
+    else:
+        DEVICE = torch.device("cuda:0")
+        print(f"✅ Single GPU Detected: {torch.cuda.get_device_name(0)}")
+        USE_MULTI_GPU = False
+    torch.backends.cudnn.benchmark = True
+else:
+    DEVICE = torch.device("cpu")
+    print("⚠️ No GPU detected. Running on CPU.")
+    USE_MULTI_GPU = False
 
 print(f"Configuration loaded from .env:")
 print(f"  TIME_STEPS: {TIME_STEPS}")
@@ -330,6 +347,12 @@ def main():
     print("INITIALIZING EXPERT LSTM AUTOENCODER")
     print("="*60)
     model = ExpertLSTMAutoEncoder(TIME_STEPS, X_train_raw.shape[1]).to(DEVICE)
+    
+    # Wrap model with DataParallel for multi-GPU training
+    if USE_MULTI_GPU:
+        model = torch.nn.DataParallel(model)
+        print(f"Using DataParallel with {gpu_count} GPUs")
+    
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     criterion = nn.MSELoss()
     
