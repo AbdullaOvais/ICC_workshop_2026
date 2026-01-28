@@ -171,7 +171,11 @@ class ExpertLSTMAutoEncoder(nn.Module):
         
         # Combine fine and coarse scale features
         # This multi-scale representation captures both fast and slow temporal patterns
-        encoder_outputs = h_fine + h_coarse
+        # Apply dropout to the combination for uncertainty estimation
+        combined_features = h_fine + h_coarse
+        if self.training:
+            combined_features = F.dropout(combined_features, p=0.1, training=self.training)
+        encoder_outputs = combined_features
         
         # =========================================================================
         # STEP 3: Multi-Head Attention
@@ -212,6 +216,9 @@ class ExpertLSTMAutoEncoder(nn.Module):
         This is crucial for anomaly detection because:
         - High uncertainty often indicates unusual patterns
         - Combining reconstruction error with uncertainty improves detection
+        
+        Now includes dropout on the encoded value combination (h_fine + h_coarse)
+        for better uncertainty estimation in the encoding phase.
         
         Args:
             x (Tensor): Input tensor of shape [batch_size, seq_len, n_features]
