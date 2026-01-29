@@ -14,7 +14,7 @@ anomalyDetection/my_testxy.csv
 *.txt
 *.log
 *.png
-anomalyDetection/CSDI
+# anomalyDetection/CSDI
 anomalyDetection/LoRA
 anomalyDetection/__pycache__
 *.pth
@@ -24,3 +24,8 @@ anomalyDetection/models/lora_adapters
 *.json
 anomaly_detection/dataset/KPI_plotting.py
 
+# # Ignore everything in CSDI
+# anomalyDetection/CSDI/*
+
+# But keep this one file tracked
+!anomalyDetection/CSDI/main_model.py
