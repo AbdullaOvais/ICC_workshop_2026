@@ -501,6 +501,35 @@ def main():
     csdi_model.load_state_dict(torch.load(base_model_path, map_location=DEVICE))
     csdi_model.to(DEVICE)
     csdi_model.eval()
+    
+    # Validate model dimensions
+    expected_features = X_test_seq.shape[2]  # n_features from data
+    expected_seq_len = TIME_STEPS
+    
+    print(f"Model validation:")
+    print(f"  - Expected features: {expected_features} (from data)")
+    print(f"  - Expected sequence length: {expected_seq_len} (TIME_STEPS)")
+    print(f"  - Model target_dim: {csdi_config.get('target_dim', 'unknown')}")
+    print(f"  - Config seq_length: {csdi_config.get('data', {}).get('seq_length', 'unknown')}")
+    
+    # Check if saved training config exists and matches
+    saved_config_path = os.path.join(CSDI_CHECKPOINT_DIR, "training_config.yaml")
+    if os.path.exists(saved_config_path):
+        with open(saved_config_path, 'r') as f:
+            saved_config = yaml.safe_load(f)
+        
+        saved_target_dim = saved_config.get('target_dim', 'unknown')
+        saved_seq_length = saved_config.get('data', {}).get('seq_length', 'unknown')
+        
+        print(f"  - Saved model target_dim: {saved_target_dim}")
+        print(f"  - Saved model seq_length: {saved_seq_length}")
+        
+        if saved_target_dim != expected_features or saved_seq_length != expected_seq_len:
+            print(f"WARNING: Saved model dimensions don't match current data!")
+            print(f"  - Saved model: {saved_seq_length} seq_len, {saved_target_dim} features")
+            print(f"  - Current data: {expected_seq_len} seq_len, {expected_features} features")
+            print(f"  - Please retrain CSDI model with: python3 FINAL_CSDI_LoRA.py --data_path {RAW_TEST_FILE}")
+    
     print("Base CSDI model loaded.")
 
     # ===============================
