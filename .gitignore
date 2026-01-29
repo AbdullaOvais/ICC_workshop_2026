@@ -21,3 +21,4 @@ anomalyDetection/__pycache__
 *.pt
 anomalyDetection/models/base_model
 anomalyDetection/models/lora_adapters
+anomalyDetection/checkpoints/CSDI/training_config.yaml
