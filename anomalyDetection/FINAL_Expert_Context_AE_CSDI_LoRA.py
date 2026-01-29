@@ -305,7 +305,7 @@ def main():
     print(f"CSDI expected dimensions from config:")
     print(f"  - seq_length: {csdi_config.get('data', {}).get('seq_length', 'unknown')}")
     print(f"  - side_dim: {csdi_config.get('diffusion', {}).get('side_dim', 'unknown')}")
-    print(f"  - target_dim (features): {csdi_config.get('model', {}).get('featureemb', 'unknown')}")
+    print(f"  - target_dim (features): {csdi_config.get('model', {}).get('target_dim', csdi_config.get('data', {}).get('target_dim', 'unknown'))}")
 
     # ===============================
     # LOAD DATA
