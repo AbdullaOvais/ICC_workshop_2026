@@ -36,7 +36,7 @@ df = pd.DataFrame(data, index=time_index)
 # -----------------------------
 # Create figure with extra overview subplot
 # -----------------------------
-fig = plt.figure(figsize=(14, num_kpis * 0.55 + 1))  # extra height for overview
+fig = plt.figure(figsize=(7, num_kpis * 0.40 + 1))  # extra height for overview
 
 # GridSpec: 1 row for overview + num_kpis rows for actual KPIs
 import matplotlib.gridspec as gridspec

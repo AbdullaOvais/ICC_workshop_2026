@@ -82,6 +82,10 @@ class LoRACSDIDataset(Dataset):
         columns = raw_df.columns.tolist()
         node_cols = [c for c in columns if "node_" in c or "process_" in c]
         
+        # Define all possible DUs and PCIs for consistent feature dimensions
+        ALL_DUS = sorted(list(set(p['du'] for p in self.pairs)))
+        ALL_PCIS = sorted(list(set(p['pci'] for p in self.pairs)))
+        
         long_format_rows = []
         
         print(f"Transforming {len(raw_df)} rows to pairwise format...")
