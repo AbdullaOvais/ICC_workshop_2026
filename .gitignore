@@ -21,3 +21,6 @@ anomalyDetection/__pycache__
 *.pt
 anomalyDetection/models/base_model
 anomalyDetection/models/lora_adapters
+*.json
+anomaly_detection/dataset/KPI_plotting.py
+

@@ -116,18 +116,16 @@ def transform_to_pairwise(raw_df):
             for c in node_cols:
                 if c in raw_row.index: new_row[f"du_node_{c}"] = raw_row[c]
             
-            # Context Averages
-            other_du_names = [d for d in ALL_DUS if d != pair['du']]
+            # --- C. TOPOLOGY-AWARE CONTEXT (Fine-Grained Averages) ---
+            # Identify "Sibling" DUs (DUs that share the EXACT SAME CU as the current pair)
+            sibling_pairs = [
+                p for p in PAIRS 
+                if p['cu'] == pair['cu'] and p['du'] != pair['du']
+            ]
+            
+            other_du_names = [p['du'] for p in sibling_pairs]
+            other_pci_names = [p['pci'] for p in sibling_pairs]
             cad_metrics_to_avg = {}
-            for d_name in other_du_names:
-                for c in [col for col in columns if d_name in col and 'stress' not in col.lower()]:
-                    suffix = get_metric_suffix(c, d_name)
-                    if c in raw_row.index: cad_metrics_to_avg.setdefault(suffix, []).append(raw_row[c])
-            for suffix, values in cad_metrics_to_avg.items():
-                new_row[f"other_avg_cadvisor_{suffix}"] = np.mean(values) if values else 0
-                
-            ms_metrics_to_avg = {}
-            other_pci_names = [p for p in ALL_PCIS if p != pair['pci']]
             for p_name in other_pci_names:
                 for c in [col for col in columns if p_name in col]:
                     suffix = get_metric_suffix(c, p_name)

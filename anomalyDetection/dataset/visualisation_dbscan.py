@@ -130,7 +130,13 @@ def transform_to_pairwise(raw_df):
                 new_row[f"other_avg_cadvisor_{suffix}"] = np.mean(values) if values else 0
             
             # Other DUs (averaged)
-            other_du_names = [n for n in du_names if n != pair['du']]
+            # Identify "Sibling" DUs (DUs that share the EXACT SAME CU as the current pair)
+            sibling_pairs = [
+                p for p in CU_DU_PAIRS 
+                if p['cu'] == pair['cu'] and p['du'] != pair['du']
+            ]
+            
+            other_du_names = [p['du'] for p in sibling_pairs]
             cad_metrics_to_avg = {}
             for d_name in other_du_names:
                 for c in [col for col in columns if d_name in col and 'stress' not in col.lower()]:

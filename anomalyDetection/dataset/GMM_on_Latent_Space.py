@@ -96,9 +96,15 @@ def transform_to_pairwise(raw_df):
                 if c in raw_row.index:
                     new_row[f"du_node_{c}"] = raw_row[c]
             
-            # --- C. OTHER DU CONTEXT (Fine-Grained Averages) ---
-            other_du_names = [d for d in ALL_DUS if d != pair['du']]
-            other_pci_names = [p for p in ALL_PCIS if p != pair['pci']]
+            # --- C. TOPOLOGY-AWARE CONTEXT (Fine-Grained Averages) ---
+            # Identify "Sibling" DUs (DUs that share the EXACT SAME CU as the current pair)
+            sibling_pairs = [
+                p for p in PAIRS 
+                if p['cu'] == pair['cu'] and p['du'] != pair['du']
+            ]
+            
+            other_du_names = [p['du'] for p in sibling_pairs]
+            other_pci_names = [p['pci'] for p in sibling_pairs]
             
             # Average cAdvisor metrics individually
             cad_metrics_to_avg = {}
