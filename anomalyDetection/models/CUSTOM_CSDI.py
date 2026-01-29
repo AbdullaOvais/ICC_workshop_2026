@@ -137,7 +137,13 @@ class LoRACSDIDataset(Dataset):
                         if c in raw_row.index:
                             cad_metrics_to_avg.setdefault(suffix, []).append(raw_row[c])
                 
-                for suffix, values in cad_metrics_to_avg.items():
+                # Collect all possible cAdvisor suffixes
+                all_cad_suffixes = set()
+                for d in ALL_DUS:
+                    for c in [col for col in columns if d in col and 'stress' not in col.lower()]:
+                        all_cad_suffixes.add(self._get_metric_suffix(c, d))
+                for suffix in all_cad_suffixes:
+                    values = cad_metrics_to_avg.get(suffix, [])
                     new_row[f"other_avg_cadvisor_{suffix}"] = np.mean(values) if values else 0
                 
                 # Average Metric Server metrics individually
@@ -148,7 +154,13 @@ class LoRACSDIDataset(Dataset):
                         if c in raw_row.index:
                             ms_metrics_to_avg.setdefault(suffix, []).append(raw_row[c])
                 
-                for suffix, values in ms_metrics_to_avg.items():
+                # Collect all possible MS suffixes
+                all_ms_suffixes = set()
+                for p in ALL_PCIS:
+                    for c in [col for col in columns if p in col]:
+                        all_ms_suffixes.add(self._get_metric_suffix(c, p))
+                for suffix in all_ms_suffixes:
+                    values = ms_metrics_to_avg.get(suffix, [])
                     new_row[f"other_avg_ms_{suffix}"] = np.mean(values) if values else 0
                 
                 # Average Node context

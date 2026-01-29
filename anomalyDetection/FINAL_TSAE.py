@@ -125,12 +125,38 @@ def transform_to_pairwise(raw_df):
             
             other_du_names = [p['du'] for p in sibling_pairs]
             other_pci_names = [p['pci'] for p in sibling_pairs]
+            # Average cAdvisor metrics individually
             cad_metrics_to_avg = {}
+            for d_name in other_du_names:
+                for c in [col for col in columns if d_name in col and 'stress' not in col.lower()]:
+                    suffix = get_metric_suffix(c, d_name)
+                    if c in raw_row.index:
+                        cad_metrics_to_avg.setdefault(suffix, []).append(raw_row[c])
+            
+            # Collect all possible cAdvisor suffixes
+            all_cad_suffixes = set()
+            for d in ALL_DUS:
+                for c in [col for col in columns if d in col and 'stress' not in col.lower()]:
+                    all_cad_suffixes.add(get_metric_suffix(c, d))
+            for suffix in all_cad_suffixes:
+                values = cad_metrics_to_avg.get(suffix, [])
+                new_row[f"other_avg_cadvisor_{suffix}"] = np.mean(values) if values else 0
+            
+            # Average Metric Server metrics individually
+            ms_metrics_to_avg = {}
             for p_name in other_pci_names:
                 for c in [col for col in columns if p_name in col]:
                     suffix = get_metric_suffix(c, p_name)
-                    if c in raw_row.index: ms_metrics_to_avg.setdefault(suffix, []).append(raw_row[c])
-            for suffix, values in ms_metrics_to_avg.items():
+                    if c in raw_row.index:
+                        ms_metrics_to_avg.setdefault(suffix, []).append(raw_row[c])
+            
+            # Collect all possible MS suffixes
+            all_ms_suffixes = set()
+            for p in ALL_PCIS:
+                for c in [col for col in columns if p in col]:
+                    all_ms_suffixes.add(get_metric_suffix(c, p))
+            for suffix in all_ms_suffixes:
+                values = ms_metrics_to_avg.get(suffix, [])
                 new_row[f"other_avg_ms_{suffix}"] = np.mean(values) if values else 0
             
             for c in node_cols:
