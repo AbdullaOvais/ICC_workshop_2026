@@ -38,6 +38,22 @@ class LoRACSDIDataset(Dataset):
     """
     Dataset class for CSDI with custom missing value patterns using pairwise topology
     """
+    
+    @staticmethod
+    def is_useless_counter(col_name):
+        """
+        Returns True ONLY for Uptime metrics.
+        We keep Frame Counters (_nof_ok) because diff() converts them to Rates.
+        """
+        col_lower = col_name.lower()
+        
+        # This matches: "node_time_seconds... - node_boot_time_seconds..."
+        # Diff() turns this into a constant 1.0, which is noise.
+        if "node_boot_time_seconds" in col_lower:
+            return True
+            
+        return False
+    
     def __init__(self, 
                  data_path: str, 
                  seq_length: int = 100,
@@ -193,6 +209,14 @@ class LoRACSDIDataset(Dataset):
             if 'Timestamp' in df.columns:
                 df = df.drop('Timestamp', axis=1)
             pair_ids = None
+        
+        # Drop useless counter columns (Uptime metrics) to match inference preprocessing
+        useless_cols = [c for c in df.columns if self.is_useless_counter(c)]
+        if len(useless_cols) > 0:
+            print(f"  -> Dropping {len(useless_cols)} useless columns (Uptime):")
+            for c in useless_cols:
+                print(f"     [DROP] {c}")
+            df = df.drop(columns=useless_cols, errors='ignore')
         
         # Convert to numpy array
         data = df.select_dtypes(include=[np.number]).values.astype(np.float32)

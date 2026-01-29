@@ -62,10 +62,37 @@ def get_metric_suffix(col, pattern):
     return col.split(pattern)[-1].strip("_")
 
 def load_csdi_config():
-    """Load CSDI configuration"""
-    with open(CSDI_CONFIG_PATH, 'r') as f:
+    """Load CSDI configuration with base config merge"""
+    config_path = CSDI_CONFIG_PATH
+    if not os.path.exists(config_path):
+        config_path = os.path.join(os.path.dirname(__file__), "custom_csdi_config.yaml")
+    
+    with open(config_path, 'r') as f:
         config = yaml.safe_load(f)
-    return config
+    
+    # Merge with base CSDI config (same as training script)
+    from models.CUSTOM_CSDI import load_config
+    base_config = load_config()
+    
+    # Update base config with custom settings
+    if 'train' in config:
+        base_config['train'].update(config['train'])
+    if 'diffusion' in config:
+        base_config['diffusion'].update(config['diffusion'])
+    if 'model' in config:
+        base_config['model'].update(config['model'])
+    if 'lora' in config:
+        base_config['lora'] = config['lora']
+    if 'missing_ranges' in config:
+        base_config['missing_ranges'] = config['missing_ranges']
+    if 'anomaly_detection' in config:
+        base_config['anomaly_detection'] = config['anomaly_detection']
+    
+    # Add target_dim from data section if not in model
+    if 'data' in config and 'target_dim' in config['data']:
+        base_config['target_dim'] = config['data']['target_dim']
+    
+    return base_config
 
 def select_lora_adapter(missing_ratio, config):
     """Select LoRA adapter based on missing ratio"""
@@ -492,8 +519,20 @@ def main():
 
     print("Loading base CSDI model...")
     base_model_path = os.path.join(CSDI_CHECKPOINT_DIR, "base_model.pth")
+    
+    # Check if saved training config exists and use its dimensions
+    saved_config_path = os.path.join(CSDI_CHECKPOINT_DIR, "training_config.yaml")
+    model_config = csdi_config
+    if os.path.exists(saved_config_path):
+        with open(saved_config_path, 'r') as f:
+            saved_config = yaml.safe_load(f)
+        print(f"Using saved model dimensions: target_dim={saved_config.get('target_dim', 'unknown')}")
+        # Use saved config for model dimensions, but current config for other settings
+        model_config = csdi_config.copy()
+        model_config['target_dim'] = saved_config.get('target_dim', csdi_config['target_dim'])
+    
     csdi_model = LoRACSDI(
-        config=csdi_config,
+        config=model_config,
         device=DEVICE,
         lora_r=csdi_config['lora']['r'],
         lora_alpha=csdi_config['lora']['alpha']
@@ -559,10 +598,10 @@ def main():
         print(f"  - TIME_STEPS: {TIME_STEPS}")
         print(f"  - n_features: {test_sequence.shape[1]}")
 
-        # Try to get side info
+        # Try to get side info (permute mask to match CSDI expectations: B, K, L)
         test_side_info = csdi_model.get_side_info(
-            torch.arange(TIME_STEPS).float().unsqueeze(0).to(DEVICE),
-            test_mask
+            torch.arange(TIME_STEPS).float().to(DEVICE),  # (TIME_STEPS,) instead of (1, TIME_STEPS)
+            test_mask.permute(0, 2, 1)  # (1, TIME_STEPS, n_features) -> (1, n_features, TIME_STEPS)
         )
         print(f"  - side_info.shape: {test_side_info.shape}")
         csdi_compatible = True
@@ -613,8 +652,8 @@ def main():
                 observed_data = torch.tensor(sequence, dtype=torch.float32).unsqueeze(0).to(DEVICE)  # (1, TIME_STEPS, n_features)
                 cond_mask = torch.tensor(~mask, dtype=torch.float32).unsqueeze(0).to(DEVICE)  # (1, TIME_STEPS, n_features) - 1 where observed
                 side_info = csdi_model.get_side_info(
-                    torch.arange(TIME_STEPS).float().unsqueeze(0).to(DEVICE),
-                    cond_mask
+                    torch.arange(TIME_STEPS).float().to(DEVICE),  # (TIME_STEPS,)
+                    cond_mask.permute(0, 2, 1)  # (1, n_features, TIME_STEPS)
                 )
 
                 # Impute
