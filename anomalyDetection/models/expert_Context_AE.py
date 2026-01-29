@@ -235,3 +235,39 @@ class ExpertLSTMAutoEncoder(nn.Module):
                 predictions.append(pred)
         self.eval()
         return torch.stack(predictions)
+
+    def compute_anomaly_score(self, x, num_samples=100):
+        """
+        Compute anomaly scores using MC Dropout.
+        
+        Args:
+            x (Tensor): Input tensor of shape [batch_size, seq_len, n_features]
+            num_samples (int): Number of MC samples for uncertainty estimation
+        
+        Returns:
+            Dict[str, Tensor]: Dictionary containing:
+                - 'reconstruction_error': Per-sample MSE [batch_size]
+                - 'uncertainty': Per-sample uncertainty [batch_size] 
+                - 'anomaly_score': Combined score [batch_size]
+        """
+        # Get MC samples
+        predictions = self.mc_dropout_forward(x, num_samples=num_samples)  # [num_samples, batch_size, seq_len, n_features]
+        
+        # Mean prediction across samples
+        pred_mean = predictions.mean(dim=0)  # [batch_size, seq_len, n_features]
+        
+        # Reconstruction error (MSE per sample)
+        recon_error = F.mse_loss(pred_mean, x, reduction='none').mean(dim=[1, 2])  # [batch_size]
+        
+        # Uncertainty (variance across samples, averaged over seq_len and features)
+        pred_std = predictions.std(dim=0)  # [batch_size, seq_len, n_features]
+        uncertainty = pred_std.mean(dim=[1, 2])  # [batch_size]
+        
+        # Combined anomaly score (you can adjust weighting)
+        anomaly_score = recon_error + uncertainty
+        
+        return {
+            'reconstruction_error': recon_error,
+            'uncertainty': uncertainty,
+            'anomaly_score': anomaly_score
+        }
