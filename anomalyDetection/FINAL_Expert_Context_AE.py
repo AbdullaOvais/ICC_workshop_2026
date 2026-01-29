@@ -683,9 +683,9 @@ def main():
     
     plt.xlabel('Time Index')
     plt.tight_layout()
-    plt.savefig("Expert_Context_AE_MSE_Timeline.png_1", dpi=300, bbox_inches='tight')
+    plt.savefig("Expert_Context_AE_MSE_Timeline.png", dpi=300, bbox_inches='tight')
     plt.close()
-    print("MSE timeline plot saved as 'Expert_Context_AE_MSE_Timeline.png_1'")
+    print("MSE timeline plot saved as 'Expert_Context_AE_MSE_Timeline.png'")
     
     # ===============================
     # 8. Final Summary Report
