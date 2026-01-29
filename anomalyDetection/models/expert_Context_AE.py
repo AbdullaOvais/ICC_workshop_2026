@@ -236,32 +236,48 @@ class ExpertLSTMAutoEncoder(nn.Module):
         self.eval()
         return torch.stack(predictions)
 
-    def compute_anomaly_score(self, x, num_samples=100):
+    def compute_anomaly_score(self, x, num_samples=100, batch_size=32):
         """
         Compute anomaly scores using MC Dropout.
         
         Args:
-            x (Tensor): Input tensor of shape [batch_size, seq_len, n_features]
+            x (Tensor): Input tensor of shape [total_samples, seq_len, n_features]
             num_samples (int): Number of MC samples for uncertainty estimation
+            batch_size (int): Batch size for processing to avoid OOM
         
         Returns:
             Dict[str, Tensor]: Dictionary containing:
-                - 'reconstruction_error': Per-sample MSE [batch_size]
-                - 'uncertainty': Per-sample uncertainty [batch_size] 
-                - 'anomaly_score': Combined score [batch_size]
+                - 'reconstruction_error': Per-sample MSE [total_samples]
+                - 'uncertainty': Per-sample uncertainty [total_samples] 
+                - 'anomaly_score': Combined score [total_samples]
         """
-        # Get MC samples
-        predictions = self.mc_dropout_forward(x, num_samples=num_samples)  # [num_samples, batch_size, seq_len, n_features]
+        self.eval()
+        all_recon_errors = []
+        all_uncertainties = []
         
-        # Mean prediction across samples
-        pred_mean = predictions.mean(dim=0)  # [batch_size, seq_len, n_features]
+        # Process in batches to avoid OOM
+        for i in range(0, x.size(0), batch_size):
+            batch_x = x[i:i+batch_size]
+            
+            # Get MC samples for this batch
+            predictions = self.mc_dropout_forward(batch_x, num_samples=num_samples)  # [num_samples, batch_size, seq_len, n_features]
+            
+            # Mean prediction across samples
+            pred_mean = predictions.mean(dim=0)  # [batch_size, seq_len, n_features]
+            
+            # Reconstruction error (MSE per sample)
+            recon_error = F.mse_loss(pred_mean, batch_x, reduction='none').mean(dim=[1, 2])  # [batch_size]
+            
+            # Uncertainty (variance across samples, averaged over seq_len and features)
+            pred_std = predictions.std(dim=0)  # [batch_size, seq_len, n_features]
+            uncertainty = pred_std.mean(dim=[1, 2])  # [batch_size]
+            
+            all_recon_errors.append(recon_error)
+            all_uncertainties.append(uncertainty)
         
-        # Reconstruction error (MSE per sample)
-        recon_error = F.mse_loss(pred_mean, x, reduction='none').mean(dim=[1, 2])  # [batch_size]
-        
-        # Uncertainty (variance across samples, averaged over seq_len and features)
-        pred_std = predictions.std(dim=0)  # [batch_size, seq_len, n_features]
-        uncertainty = pred_std.mean(dim=[1, 2])  # [batch_size]
+        # Concatenate all results
+        recon_error = torch.cat(all_recon_errors, dim=0)
+        uncertainty = torch.cat(all_uncertainties, dim=0)
         
         # Combined anomaly score (you can adjust weighting)
         anomaly_score = recon_error + uncertainty

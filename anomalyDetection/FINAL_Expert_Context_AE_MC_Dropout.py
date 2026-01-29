@@ -13,6 +13,9 @@ from dotenv import load_dotenv
 import warnings
 warnings.filterwarnings('ignore')
 
+# Set PyTorch memory management
+os.environ['PYTORCH_ALLOC_CONF'] = 'expandable_segments:True'
+
 from models.expert_Context_AE import ExpertLSTMAutoEncoder
 from scripts.analysis_utils import run_comprehensive_analysis
 
@@ -21,7 +24,7 @@ from scripts.analysis_utils import run_comprehensive_analysis
 # ===============================
 load_dotenv()
 TIME_STEPS = int(os.getenv('Context_TIME_STEP', 10))
-BATCH_SIZE = int(os.getenv('Context_BATCH_SIZE', 64))
+BATCH_SIZE = int(os.getenv('Context_BATCH_SIZE', 16))
 THRESHOLD_PERC = int(os.getenv('Context_Perc', 100))
 NUM_EPOCHS = int(os.getenv('Context_NUM_EPOCHS', 500))
 EARLY_STOPPING_PATIENCE = int(os.getenv('Context_EARLY_STOPPING_PATIENCE', 20))
@@ -52,8 +55,8 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths & Pairwise Topology
 # ===============================
-RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE = "dataset/test_3cu4_4du4_actual.csv"
+RAW_TRAIN_FILE = "dataset/icc_normal_3cu4_4du4_udp.csv"
+RAW_TEST_FILE = "dataset/icc_test_3cu4_4du4_udp_random.csv"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [
@@ -470,8 +473,8 @@ def main():
     model.eval()
     
     # Calculate anomaly scores using MC Dropout
-    train_val_scores = model.compute_anomaly_score(X_train_val_tensor, num_samples=100)
-    test_scores = model.compute_anomaly_score(X_test_tensor, num_samples=100)
+    train_val_scores = model.compute_anomaly_score(X_train_val_tensor, num_samples=50, batch_size=8)
+    test_scores = model.compute_anomaly_score(X_test_tensor, num_samples=50, batch_size=8)
     
     train_val_anomaly_scores = train_val_scores['anomaly_score'].cpu().numpy()
     test_anomaly_scores = test_scores['anomaly_score'].cpu().numpy()
