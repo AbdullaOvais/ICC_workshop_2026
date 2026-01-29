@@ -29,11 +29,11 @@ DEVICE_STR = os.getenv("Context_DEVICE", "cuda")
 DEVICE = DEVICE_STR if torch.cuda.is_available() else "cpu"
 
 RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE  = "dataset/test_3cu4_4du4_actual.csv"
+RAW_TEST_FILE  = "dataset/icc_test_3cu4_4du4_udp_random.csv"
 
 CHECKPOINT_PATH = "checkpoints/Expert_Context_AE_best_model.pt"
 CSDI_CHECKPOINT_DIR = "checkpoints/CSDI"
-CSDI_CONFIG_PATH = "checkpoints/CSDI/training_config.yaml"
+CSDI_CONFIG_PATH = "custom_csdi_config.yaml"
 
 PAIRS = [
     {"cu": "srscu0", "du": "srsdu0", "pci": "PCI-1"},

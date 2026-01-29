@@ -32,6 +32,7 @@ model:
   timeemb: 128           # Time embedding dimension
   featureemb: 16         # Feature embedding dimension
   target_strategy: "random"  # Target selection strategy
+  target_dim: 823        # Number of input features (updated to match pairwise data)
 
 # Data parameters
 data:
@@ -41,6 +42,7 @@ data:
   val_split: 0.1          # Validation data split ratio
   test_split: 0.1         # Test data split ratio
   use_pairwise: True      # Enable pairwise topology transformation
+  target_dim: 823         # Number of features (updated to match pairwise data)
   
 # Pairwise topology configuration
 pairwise:
@@ -69,7 +71,7 @@ missing_ranges:
 # Anomaly detection parameters
 anomaly_detection:
   threshold: 3.0          # Standard deviation threshold for anomalies
-  window_size: 100        # Window size for processing
+  window_size: 10        # Window size for processing
   reconstruction_missing_ratio: 0.3  # Missing ratio for reconstruction-based detection
 
 # Model saving and loading
