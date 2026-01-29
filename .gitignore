@@ -15,7 +15,7 @@ anomalyDetection/my_testxy.csv
 *.log
 *.png
 # anomalyDetection/CSDI
-anomalyDetection/LoRA
+anomalyDetection/LoRA/*
 anomalyDetection/__pycache__
 *.pth
 *.pt

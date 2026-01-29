@@ -1,0 +1,3 @@
+[submodule "anomalyDetection/LoRA"]
+	path = anomalyDetection/LoRA
+	url = https://github.com/microsoft/LoRA.git
