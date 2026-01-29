@@ -35,7 +35,7 @@ model:
 
 # Data parameters
 data:
-  seq_length: 100         # Sequence length for training
+  seq_length: 10          # Sequence length for training (matches AE TIME_STEPS)
   normalize: True         # Whether to normalize data
   train_split: 0.8        # Training data split ratio
   val_split: 0.1          # Validation data split ratio
