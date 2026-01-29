@@ -29,3 +29,4 @@ anomaly_detection/dataset/KPI_plotting.py
 
 # But keep this one file tracked
 !anomalyDetection/CSDI/main_model.py
+!anomalyDetection/scripts/CSDI/main_model.py
