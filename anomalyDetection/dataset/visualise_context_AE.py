@@ -22,7 +22,7 @@ os.environ["OPENBLAS_NUM_THREADS"] = "64"
 load_dotenv()
 TIME_STEPS = int(os.getenv('Context_TIME_STEP', 10))
 BATCH_SIZE = int(os.getenv('Context_BATCH_SIZE', 64))
-THRESHOLD_PERC = int(os.getenv('Context_Perc', 100))
+THRESHOLD_PERC = int(os.getenv('Context_Perc', 95))
 NUM_EPOCHS = int(os.getenv('Context_NUM_EPOCHS', 500))
 EARLY_STOPPING_PATIENCE = int(os.getenv('Context_EARLY_STOPPING_PATIENCE', 20))
 DEVICE_STR = os.getenv('Context_DEVICE', 'cuda')
@@ -129,6 +129,9 @@ def transform_to_pairwise(raw_df):
             
             other_du_names = [p['du'] for p in sibling_pairs]
             other_pci_names = [p['pci'] for p in sibling_pairs]
+            
+            # Add topology feature: number of other DUs connected to same CU
+            new_row['topology_num_other_dus_same_cu'] = len(sibling_pairs)
             
             # Average cAdvisor metrics individually
             cad_metrics_to_avg = {}

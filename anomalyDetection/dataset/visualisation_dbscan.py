@@ -138,6 +138,10 @@ def transform_to_pairwise(raw_df):
             
             other_du_names = [p['du'] for p in sibling_pairs]
             cad_metrics_to_avg = {}
+            
+            # Add topology feature: number of other DUs connected to same CU
+            new_row['topology_num_other_dus_same_cu'] = len(sibling_pairs)
+            
             for d_name in other_du_names:
                 for c in [col for col in columns if d_name in col and 'stress' not in col.lower()]:
                     suffix = get_metric_suffix(c, d_name)

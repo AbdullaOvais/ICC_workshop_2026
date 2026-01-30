@@ -160,6 +160,9 @@ def transform_to_pairwise(raw_df):
             other_du_names = [p['du'] for p in sibling_pairs]
             other_pci_names = [p['pci'] for p in sibling_pairs]
             
+            # Add topology feature: number of other DUs connected to same CU
+            new_row['topology_num_other_dus_same_cu'] = len(sibling_pairs)
+            
             # Average cAdvisor metrics individually
             cad_metrics_to_avg = {}
             for d_name in other_du_names:

@@ -24,8 +24,8 @@ from models.JVGAN import JointVAE
 load_dotenv()
 TIME_STEPS = int(os.getenv('JVGAN_TIME_STEP', 10))
 BATCH_SIZE = int(os.getenv('JVGAN_BATCH_SIZE', 64))
-THRESHOLD_PERC = int(os.getenv('JVGAN_Perc', 100))
-NUM_EPOCHS = int(os.getenv('JVGAN_NUM_EPOCHS', 10))  # Reduced for faster execution
+THRESHOLD_PERC = int(os.getenv('JVGAN_Perc', 98))
+NUM_EPOCHS = int(os.getenv('JVGAN_NUM_EPOCHS', 500))  # Reduced for faster execution
 EARLY_STOPPING_PATIENCE = int(os.getenv('JVGAN_EARLY_STOPPING_PATIENCE', 20))
 DEVICE_STR = os.getenv('JVGAN_DEVICE', 'cuda')
 DEVICE = DEVICE_STR if torch.cuda.is_available() else "cpu"
@@ -54,8 +54,8 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths & Pairwise Topology
 # ===============================
-RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE = "dataset/test_3cu4_4du4_actual.csv"
+RAW_TRAIN_FILE = "dataset/icc_normal_3cu4_4du4_udp.csv"
+RAW_TEST_FILE = "dataset/icc_test_3cu4_4du4_udp.csv"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [
@@ -130,6 +130,9 @@ def transform_to_pairwise(raw_df):
             
             other_du_names = [p['du'] for p in sibling_pairs]
             other_pci_names = [p['pci'] for p in sibling_pairs]
+            
+            # Add topology feature: number of other DUs connected to same CU
+            new_row['topology_num_other_dus_same_cu'] = len(sibling_pairs)
             
             # Average cAdvisor metrics individually
             cad_metrics_to_avg = {}
