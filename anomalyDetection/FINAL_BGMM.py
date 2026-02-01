@@ -1,7 +1,7 @@
 import os
 
-os.environ['OMP_NUM_THREADS'] = '32'
-os.environ['MKL_NUM_THREADS'] = '4'
+os.environ['OMP_NUM_THREADS'] = '1'
+os.environ['MKL_NUM_THREADS'] = '1'
 os.environ['OPENBLAS_NUM_THREADS'] = '1'
 
 import pandas as pd
@@ -24,7 +24,7 @@ from scripts.analysis_utils import run_comprehensive_analysis
 # ===============================
 load_dotenv()
 TIME_STEPS = int(os.getenv('JVGAN_TIME_STEP', 10))
-THRESHOLD_PERC = int(os.getenv('JVGAN_Perc', 100))
+THRESHOLD_PERC = float(os.getenv('JVGAN_Perc', 99.9))
 
 print("Configuration loaded from .env:")
 print(f"  TIME_STEPS: {TIME_STEPS}")
@@ -42,8 +42,8 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths & Pairwise Topology
 # ===============================
-RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE = "dataset/test_3cu4_4du4_actual.csv"
+RAW_TRAIN_FILE = "dataset/icc_normal_3cu4_4du4_udp.csv"
+RAW_TEST_FILE = "dataset/icc_test_3cu4_4du4_udp_random.csv"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [
@@ -193,8 +193,12 @@ def load_and_preprocess(file_path, is_raw=True):
     # Anomaly is true if either CU or DU stress is active
     is_fault = ((df['label_cu_stress'] > 0) | (df['label_du_stress'] > 0)).astype(int)
     
-    # Metadata for pairwise tracking
-    metadata = df[['Timestamp', 'pair_id']].copy() if 'Timestamp' in df.columns else df[['pair_id']].copy()
+    # Metadata for pairwise tracking - INCLUDE stress type columns
+    if 'Timestamp' in df.columns:
+        metadata = df[['Timestamp', 'pair_id', 'label_cu_stress_type', 'label_du_stress_type']].copy()
+    else:
+        metadata = df[['pair_id', 'label_cu_stress_type', 'label_du_stress_type']].copy()
+    
     pair_ids = df['pair_id']
     
     # Drop non-numeric and identity columns
@@ -208,12 +212,13 @@ def load_and_preprocess(file_path, is_raw=True):
     
     return X, is_fault, metadata, pair_ids
 
-def create_group_aware_sequences(data, labels, pair_ids, time_steps):
+def create_group_aware_sequences(data, labels, pair_ids, metadata, time_steps):
     """
     Create sequences ensuring they don't cross between different CU-DU pairs.
     CRITICAL: Each window is created ONLY from data within a single pair.
+    Also returns aligned metadata for each sequence.
     """
-    X_seq, y_lab, pair_seq = [], [], []
+    X_seq, y_lab, pair_seq, meta_seq = [], [], [], []
     unique_pairs = pair_ids.unique()
     
     # Process each CU-DU pair independently
@@ -221,6 +226,7 @@ def create_group_aware_sequences(data, labels, pair_ids, time_steps):
         mask = (pair_ids == pair)
         pair_data = data[mask].reset_index(drop=True)
         pair_labels = labels[mask].reset_index(drop=True).values
+        pair_meta = metadata[mask].reset_index(drop=True)
         
         # Only create sequences if we have enough data points for this pair
         if len(pair_data) > time_steps:
@@ -229,8 +235,10 @@ def create_group_aware_sequences(data, labels, pair_ids, time_steps):
                 X_seq.append(pair_data.iloc[i : i + time_steps].values)
                 y_lab.append(pair_labels[i + time_steps - 1])
                 pair_seq.append(pair)
+                # Store the metadata at the end of the sequence window
+                meta_seq.append(pair_meta.iloc[i + time_steps - 1])
                 
-    return np.array(X_seq), np.array(y_lab), np.array(pair_seq)
+    return np.array(X_seq), np.array(y_lab), np.array(pair_seq), pd.DataFrame(meta_seq)
 
 # ===============================
 # MAIN EXECUTION FUNCTION
@@ -263,11 +271,11 @@ def main():
     
     # Create Pair-Safe Sequences
     print(f"\nCreating sequences with TIME_STEPS={TIME_STEPS}...")
-    X_train_seq, y_train_seq, train_seq_pairs = create_group_aware_sequences(
-        X_train_scaled_df.drop(columns=['pair_id']), y_train, train_pairs, TIME_STEPS
+    X_train_seq, y_train_seq, train_seq_pairs, train_seq_meta = create_group_aware_sequences(
+        X_train_scaled_df.drop(columns=['pair_id']), y_train, train_pairs, train_meta, TIME_STEPS
     )
-    X_test_seq, y_test_seq, test_seq_pairs = create_group_aware_sequences(
-        X_test_scaled_df.drop(columns=['pair_id']), y_test, test_pairs, TIME_STEPS
+    X_test_seq, y_test_seq, test_seq_pairs, test_seq_meta = create_group_aware_sequences(
+        X_test_scaled_df.drop(columns=['pair_id']), y_test, test_pairs, test_meta, TIME_STEPS
     )
     
     print(f"Training sequences: {X_train_seq.shape}")
@@ -309,8 +317,8 @@ def main():
     
     # BGM Parameters
     n_components = 10  # Number of mixture components
-    covariance_type = 'full'  # Full covariance matrix
-    max_iter = 100
+    covariance_type = 'diag'  # Full covariance matrix
+    max_iter = 50
     n_init = 5
     
     print("Model Configuration:")
@@ -329,6 +337,8 @@ def main():
         covariance_type=covariance_type,
         max_iter=max_iter,
         n_init=n_init,
+        weight_concentration_prior_type='dirichlet_process',
+        weight_concentration_prior=1e-2,  # encourages pruning
         random_state=42,
         verbose=1,
         verbose_interval=10
@@ -411,34 +421,29 @@ def main():
     print("PAIRWISE & STRESS TYPE BREAKDOWN")
     print("="*60)
     
-    # --- A. ALIGN METADATA TO SEQUENCES ---
-    aligned_meta_list = []
-    unique_pairs = test_pairs.unique()
-    
-    for pair in unique_pairs:
-        mask = (test_pairs == pair)
-        p_meta = test_meta[mask]
-        
-        if len(p_meta) > TIME_STEPS:
-            # Align metadata to match sequence creation logic
-            sliced_meta = p_meta.iloc[TIME_STEPS-1 : -1].copy()
-            aligned_meta_list.append(sliced_meta)
-    
-    df_analysis = pd.concat(aligned_meta_list).reset_index(drop=True)
+    # Use the properly aligned metadata from sequence creation
+    df_analysis = test_seq_meta.copy()
     
     # Double check alignment length
     if len(df_analysis) != len(y_pred):
         print(f"WARNING: Alignment mismatch! Meta: {len(df_analysis)}, Preds: {len(y_pred)}")
         min_len = min(len(df_analysis), len(y_pred))
-        df_analysis = df_analysis.iloc[:min_len]
+        df_analysis = df_analysis.iloc[:min_len].copy()
         y_pred = y_pred[:min_len]
         y_test_seq = y_test_seq[:min_len]
         test_scores = test_scores[:min_len]
+        test_seq_pairs = test_seq_pairs[:min_len]
     
     # Add results to the analysis dataframe
     df_analysis['Actual'] = y_test_seq
     df_analysis['Predicted'] = y_pred
     df_analysis['AnomalyScore'] = test_scores
+    
+    # Ensure stress type columns are numeric for proper comparison
+    if 'label_cu_stress_type' in df_analysis.columns:
+        df_analysis['label_cu_stress_type'] = pd.to_numeric(df_analysis['label_cu_stress_type'], errors='coerce').fillna(0).astype(int)
+    if 'label_du_stress_type' in df_analysis.columns:
+        df_analysis['label_du_stress_type'] = pd.to_numeric(df_analysis['label_du_stress_type'], errors='coerce').fillna(0).astype(int)
     
     pairwise_results = []
     stress_map = {1: 'CPU', 2: 'Memory', 3: 'Network'}
@@ -462,20 +467,27 @@ def main():
         f1 = f1_score(subset['Actual'], subset['Predicted'], zero_division=0)
         pairwise_results.append({'Pair': pair, 'Recall': recall, 'F1': f1, 'TP': tp, 'FP': fp, 'FN': fn})
     
-        # Stress Type Analysis
+        # Stress Type Analysis - with safe column checking
         print(f"    --- Breakdown by Stress Type for {pair} ---")
         
-        for val, name in stress_map.items():
-            # Mask rows where THIS pair had THIS specific stress type active
-            type_mask = (subset['label_cu_stress_type'] == val) | (subset['label_du_stress_type'] == val)
-            total_stress_samples = type_mask.sum()
-            
-            if total_stress_samples > 0:
-                detected = subset.loc[type_mask, 'Predicted'].sum()
-                type_recall = detected / total_stress_samples
-                print(f"      > {name} Stress: Recall={type_recall:.4f} ({detected}/{total_stress_samples})")
-            else:
-                print(f"      > {name} Stress: No samples found")
+        # Check if stress type columns exist
+        if 'label_cu_stress_type' in subset.columns and 'label_du_stress_type' in subset.columns:
+            for val, name in stress_map.items():
+                # Mask rows where THIS pair had THIS specific stress type active
+                try:
+                    type_mask = (subset['label_cu_stress_type'] == val) | (subset['label_du_stress_type'] == val)
+                    total_stress_samples = type_mask.sum()
+                    
+                    if total_stress_samples > 0:
+                        detected = subset.loc[type_mask, 'Predicted'].sum()
+                        type_recall = detected / total_stress_samples
+                        print(f"      > {name} Stress: Recall={type_recall:.4f} ({detected}/{total_stress_samples})")
+                    else:
+                        print(f"      > {name} Stress: No samples found")
+                except Exception as e:
+                    print(f"      > {name} Stress: Error processing ({str(e)})")
+        else:
+            print(f"      > Stress type columns not available in metadata")
     
     # Save detailed results
     df_analysis.to_csv("BGM_Detailed_Analysis.csv", index=False)
@@ -547,29 +559,32 @@ def main():
     
     # Anomaly Score Timeline per Pair
     unique_pairs_test = np.unique(test_seq_pairs)
-    fig, axes = plt.subplots(len(unique_pairs_test), 1, figsize=(15, 4*len(unique_pairs_test)))
-    if len(unique_pairs_test) == 1:
-        axes = [axes]
-    
-    for i, pair in enumerate(unique_pairs_test):
-        mask = (test_seq_pairs == pair)
-        pair_scores = test_scores[mask]
-        pair_true = y_test_seq[mask]
+    if len(unique_pairs_test) > 0:
+        fig, axes = plt.subplots(len(unique_pairs_test), 1, figsize=(15, 4*len(unique_pairs_test)))
+        if len(unique_pairs_test) == 1:
+            axes = [axes]
         
-        axes[i].plot(pair_scores, label='Anomaly Score', color='blue', alpha=0.7, linewidth=1)
-        axes[i].axhline(threshold, color='red', linestyle='--', label=f'Threshold: {threshold:.4f}', linewidth=2)
-        axes[i].scatter(np.where(pair_true > 0)[0], pair_scores[pair_true > 0], 
-                       color='red', s=50, label='True Anomalies', zorder=5)
-        axes[i].set_ylabel('Anomaly Score')
-        axes[i].set_title(f'Anomaly Detection Timeline - Pair: {pair}')
-        axes[i].legend(loc='upper right')
-        axes[i].grid(True, alpha=0.3)
-    
-    plt.xlabel('Time Index')
-    plt.tight_layout()
-    plt.savefig("BGM_Score_Timeline.png", dpi=300, bbox_inches='tight')
-    plt.close()
-    print("Score timeline plot saved as 'BGM_Score_Timeline.png'")
+        for i, pair in enumerate(unique_pairs_test):
+            mask = (test_seq_pairs == pair)
+            pair_scores = test_scores[mask]
+            pair_true = y_test_seq[mask]
+            
+            axes[i].plot(pair_scores, label='Anomaly Score', color='blue', alpha=0.7, linewidth=1)
+            axes[i].axhline(threshold, color='red', linestyle='--', label=f'Threshold: {threshold:.4f}', linewidth=2)
+            axes[i].scatter(np.where(pair_true > 0)[0], pair_scores[pair_true > 0], 
+                           color='red', s=50, label='True Anomalies', zorder=5)
+            axes[i].set_ylabel('Anomaly Score')
+            axes[i].set_title(f'Anomaly Detection Timeline - Pair: {pair}')
+            axes[i].legend(loc='upper right')
+            axes[i].grid(True, alpha=0.3)
+        
+        plt.xlabel('Time Index')
+        plt.tight_layout()
+        plt.savefig("BGM_Score_Timeline.png", dpi=300, bbox_inches='tight')
+        plt.close()
+        print("Score timeline plot saved as 'BGM_Score_Timeline.png'")
+    else:
+        print("Warning: No test sequence pairs found for timeline visualization")
     
     # ===============================
     # 9. Final Summary Report

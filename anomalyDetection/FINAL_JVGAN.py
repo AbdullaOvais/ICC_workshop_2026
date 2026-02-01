@@ -24,7 +24,7 @@ from models.JVGAN import JointVAE
 load_dotenv()
 TIME_STEPS = int(os.getenv('JVGAN_TIME_STEP', 10))
 BATCH_SIZE = int(os.getenv('JVGAN_BATCH_SIZE', 64))
-THRESHOLD_PERC = int(os.getenv('JVGAN_Perc', 98))
+THRESHOLD_PERC = float(os.getenv('JVGAN_Perc', 99.9))
 NUM_EPOCHS = int(os.getenv('JVGAN_NUM_EPOCHS', 500))  # Reduced for faster execution
 EARLY_STOPPING_PATIENCE = int(os.getenv('JVGAN_EARLY_STOPPING_PATIENCE', 20))
 DEVICE_STR = os.getenv('JVGAN_DEVICE', 'cuda')
@@ -55,7 +55,7 @@ set_seed(42)
 # Configuration - File Paths & Pairwise Topology
 # ===============================
 RAW_TRAIN_FILE = "dataset/icc_normal_3cu4_4du4_udp.csv"
-RAW_TEST_FILE = "dataset/icc_test_3cu4_4du4_udp.csv"
+RAW_TEST_FILE = "dataset/icc_test_3cu4_4du4_udp_random.csv"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [

@@ -38,7 +38,7 @@ else:
 load_dotenv()
 TIME_STEPS = int(os.getenv('Context_TIME_STEP', 10))
 BATCH_SIZE = int(os.getenv('Context_BATCH_SIZE', 64)) 
-THRESHOLD_PERC = int(os.getenv('Context_Perc', 99)) # 99th percentile usually better for AE
+THRESHOLD_PERC = float(os.getenv('Context_Perc', 99.9)) # 99th percentile usually better for AE
 NUM_EPOCHS = int(os.getenv('Context_NUM_EPOCHS', 100))
 EARLY_STOPPING_PATIENCE = int(os.getenv('Context_EARLY_STOPPING_PATIENCE', 20))
 

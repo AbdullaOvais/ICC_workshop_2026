@@ -320,7 +320,7 @@ def create_sequences(X, y, pair_ids):
 
 def main():
     print("="*60)
-    print("STARTING AE + MC DROPOUT + CSDI LoRA PIPELINE")
+    print("STARTING EXPERT AE + MC DROPOUT + CSDI LoRA PIPELINE")
     print("="*60)
 
     # ===============================
@@ -508,7 +508,7 @@ def main():
     print("Computing test set reconstruction errors...")
     ae_test_err  = recon_error(model, X_test_tensor)
 
-    AE_THRESHOLD = np.percentile(ae_train_err, 99.0)
+    AE_THRESHOLD = np.percentile(ae_train_err, 99.9)
     y_pred_ae = (ae_test_err > AE_THRESHOLD).astype(int)
 
     print(".4f")
@@ -619,9 +619,18 @@ def main():
             sequence = X_test_seq[idx]  # Shape: (TIME_STEPS, n_features)
             seq_tensor = torch.tensor(sequence, dtype=torch.float32).unsqueeze(0).to(DEVICE)  # (1, TIME_STEPS, n_features)
 
-            # MC Dropout: 100 samples
-            mc_reconstructions = model.mc_dropout_forward(seq_tensor, num_samples=100)  # (100, 1, TIME_STEPS, n_features)
-            mc_reconstructions = mc_reconstructions.squeeze(1).cpu().numpy()  # (100, TIME_STEPS, n_features)
+            # MC Dropout: 100 samples using plain model with dropout enabled
+            mc_reconstructions = []
+            model.train()  # Enable dropout
+            
+            for _ in range(100):
+                with torch.no_grad():
+                    recon = model(seq_tensor)  # (1, TIME_STEPS, n_features)
+                    mc_reconstructions.append(recon.cpu().numpy())
+            
+            model.eval()  # Restore eval mode
+            mc_reconstructions = np.array(mc_reconstructions)  # (100, 1, TIME_STEPS, n_features)
+            mc_reconstructions = mc_reconstructions.squeeze(1)  # (100, TIME_STEPS, n_features)
 
             # Create mask for values outside uncertainty bounds
             mask = np.zeros_like(sequence, dtype=bool)  # True where we mask
@@ -681,8 +690,8 @@ def main():
             else:
                 print(f"Sequence {idx}: No masking needed, remains anomaly")
     else:
-        # CSDI not compatible, use AE + MC Dropout only
-        print("Using AE + MC Dropout predictions without CSDI imputation.")
+        # CSDI not compatible, use Expert AE + MC Dropout only
+        print("Using Expert AE + MC Dropout predictions without CSDI imputation.")
         # The predictions are already set to y_pred_ae
 
     final_anomalies = y_pred_final.sum()
@@ -695,7 +704,7 @@ def main():
     print("-" * 40)
 
     print("Generating classification report...")
-    model_name = "AE + MC Dropout + CSDI LoRA" if csdi_compatible else "AE + MC Dropout"
+    model_name = "Expert AE + MC Dropout + CSDI LoRA" if csdi_compatible else "Expert AE + MC Dropout"
     print(f"\nFINAL REPORT ({model_name})")
     print(classification_report(y_test_seq, y_pred_final, digits=4))
 
@@ -716,7 +725,7 @@ def main():
         "AE_ReconError": ae_test_err
     })
 
-    results_file = f"{'AE_CSDI_LoRA' if csdi_compatible else 'AE_MC_Dropout'}_Results.csv"
+    results_file = f"{'Expert_AE_CSDI_LoRA' if csdi_compatible else 'Expert_AE_MC_Dropout'}_Results.csv"
     results.to_csv(results_file, index=False)
     print(f"Results saved to {results_file}")
 
@@ -739,7 +748,7 @@ def main():
     df_meta["Actual"] = y_test_seq[:len(df_meta)]
     df_meta["Predicted"] = y_pred_final[:len(df_meta)]
 
-    meta_file = f"{'AE_CSDI_LoRA' if csdi_compatible else 'AE_MC_Dropout'}_Analysis.csv"
+    meta_file = f"{'Expert_AE_CSDI_LoRA' if csdi_compatible else 'Expert_AE_MC_Dropout'}_Analysis.csv"
     df_meta.to_csv(meta_file, index=False)
     print(f"Detailed analysis saved to {meta_file}")
 
@@ -750,7 +759,7 @@ def main():
     print("-" * 40)
 
     print("Running comprehensive analysis...")
-    analysis_model_name = "AE_CSDI_LoRA" if csdi_compatible else "AE_MC_Dropout"
+    analysis_model_name = "Expert_AE_CSDI_LoRA" if csdi_compatible else "Expert_AE_MC_Dropout"
     run_comprehensive_analysis(
         df_meta,
         model_name=analysis_model_name
@@ -761,7 +770,7 @@ def main():
     # FINAL SUMMARY
     # ===============================
     print("\n" + "="*60)
-    pipeline_name = "AE + MC DROPOUT + CSDI LoRA" if csdi_compatible else "AE + MC DROPOUT"
+    pipeline_name = "EXPERT AE + MC DROPOUT + CSDI LoRA" if csdi_compatible else "EXPERT AE + MC DROPOUT"
     print(f"PIPELINE COMPLETE: {pipeline_name}")
     print("="*60)
     print(f"Training data: {RAW_TRAIN_FILE}")

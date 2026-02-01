@@ -24,8 +24,8 @@ from sklearn.preprocessing import StandardScaler
 # ===============================
 # 1. Configuration
 # ===============================
-TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
-TEST_FILE  = "dataset/test_3cu4_4du4_actual.csv"
+TRAIN_FILE = "icc_normal_3cu4_4du4_udp.csv"
+TEST_FILE  = "test_3cu4_4du4_actual.csv"
 
 STRESS_COLS = [
     'srsdu1_stressType', 'srsdu1_stepStress',

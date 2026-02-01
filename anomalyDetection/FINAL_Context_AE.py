@@ -21,7 +21,7 @@ from scripts.analysis_utils import run_comprehensive_analysis
 load_dotenv()
 TIME_STEPS = int(os.getenv('Context_TIME_STEP', 10))
 BATCH_SIZE = int(os.getenv('Context_BATCH_SIZE', 64))
-THRESHOLD_PERC = int(os.getenv('Context_Perc', 100))
+THRESHOLD_PERC = float(os.getenv('Context_Perc', 99.9))
 NUM_EPOCHS = int(os.getenv('Context_NUM_EPOCHS', 500))
 EARLY_STOPPING_PATIENCE = int(os.getenv('Context_EARLY_STOPPING_PATIENCE', 20))
 DEVICE_STR = os.getenv('Context_DEVICE', 'cuda')
@@ -51,8 +51,8 @@ set_seed(42)
 # ===============================
 # Configuration - File Paths & Pairwise Topology
 # ===============================
-RAW_TRAIN_FILE = "dataset/normal_3cu4_4du4.csv"
-RAW_TEST_FILE = "dataset/test_3cu4_4du4_actual.csv"
+RAW_TRAIN_FILE = "dataset/icc_normal_3cu4_4du4_udp.csv"
+RAW_TEST_FILE = "dataset/icc_test_3cu4_4du4_udp_random.csv"
 
 # Define Pairwise Topology Mapping (CU-DU pairs)
 PAIRS = [

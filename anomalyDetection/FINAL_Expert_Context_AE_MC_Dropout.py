@@ -25,7 +25,7 @@ from scripts.analysis_utils import run_comprehensive_analysis
 load_dotenv()
 TIME_STEPS = int(os.getenv('Context_TIME_STEP', 10))
 BATCH_SIZE = int(os.getenv('Context_BATCH_SIZE', 16))
-THRESHOLD_PERC = int(os.getenv('Context_Perc', 100))
+THRESHOLD_PERC = float(os.getenv('Context_Perc', 99.9))
 NUM_EPOCHS = int(os.getenv('Context_NUM_EPOCHS', 500))
 EARLY_STOPPING_PATIENCE = int(os.getenv('Context_EARLY_STOPPING_PATIENCE', 20))
 DEVICE_STR = os.getenv('Context_DEVICE', 'cuda')
